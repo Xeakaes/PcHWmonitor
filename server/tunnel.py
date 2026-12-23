@@ -57,6 +57,14 @@ class TunnelInfo:
     name: str
 
 
+# Only a quick-tunnel URL of the form https://<sub>.trycloudflare.com is
+# accepted; the lookahead stops suffix bleed (e.g. x.trycloudflare.com.evil.com)
+# and any other https:// output (help text, docs links) is ignored entirely.
+_QUICK_URL_RE = re.compile(
+    r"https://[a-z0-9-]+\.trycloudflare\.com(?![\w.-])", re.IGNORECASE
+)
+
+
 class TunnelManager:
     """Owns one cloudflared subprocess: quick tunnel, state, lifecycle."""
 
@@ -401,19 +409,14 @@ class TunnelManager:
         return tunnel_id
 
     def stop(self) -> None:
-        process = self._process
-        if process is not None and process.poll() is None:
-            process.terminate()
-            try:
-                process.wait(timeout=5)
-            except Exception:
-                try:
-                    process.kill()
-                    process.wait(timeout=5)
-                except Exception:
-                    pass
+        # Release _process FIRST: the output reader checks `self._process is
+        # process` after the process exits, so a deliberate stop must never be
+        # mistaken for a crash-exit (BULGU-20).
         with self._lock:
-            self._process = None
+            process, self._process = self._process, None
+        if process is not None:
+            self._terminate(process)
+        with self._lock:
             self._url = None
             self._tunnel_name = None
             self._last_error = None
@@ -447,34 +450,17 @@ class TunnelManager:
                 logger.exception("on_url subscriber raised")
 
     def _read_output(self, process: subprocess.Popen) -> None:
-        fallback_url: str | None = None
         for raw_line in process.stdout:
             line = raw_line.strip()
             logger.info("cloudflared: %s", line)
-            if "https://" not in line:
-                continue
-            line_generic: str | None = None
-            for word in line.split():
-                if not word.startswith("https://"):
-                    continue
-                word = word.rstrip(",/.;")
-                if "trycloudflare.com" in word:
-                    self._set_url(word)
-                    line_generic = None
-                    break
-                if line_generic is None:
-                    line_generic = word
-            if fallback_url is None and line_generic is not None:
-                fallback_url = line_generic
-        if fallback_url is not None:
-            # Secondary latch: only if no trycloudflare URL ever appeared
-            # (self._url latching is first-wins, so this is a no-op then).
-            self._set_url(fallback_url)
+            match = _QUICK_URL_RE.search(line)
+            if match:
+                self._set_url(match.group(0))
         process.wait()
         code = process.returncode
-        if code in (0, None):
-            return
         with self._lock:
+            # stop() releases _process first, so a deliberate stop lands here
+            # only via `self._process is not process` and stays OFF.
             if self._state is not TunnelState.RUNNING or self._process is not process:
                 return
             self._state = TunnelState.ERROR

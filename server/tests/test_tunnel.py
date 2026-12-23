@@ -857,3 +857,94 @@ def test_ctor_and_added_listeners_both_fire(tmp_path):
     mgr.stop()
     assert TunnelState.OFF in ctor_states
     assert TunnelState.OFF in added_states
+
+
+def test_read_output_ignores_non_trycloudflare_urls(tmp_path):
+    # BULGU-14: only https://<sub>.trycloudflare.com may become the tunnel URL.
+    # Other https:// output (e.g. cloudflared help text) must never latch, and
+    # a trycloudflare.com substring elsewhere in a host must not match either.
+    def make_shim(lines: list[str]) -> Path:
+        body = "".join(f"print({line!r}, flush=True)\n" for line in lines)
+        body += "import sys\nsys.exit(0)\n"
+        return write_shim(tmp_path, body)
+
+    error_event = threading.Event()
+
+    def on_state(state: TunnelState) -> None:
+        if state is TunnelState.ERROR:
+            error_event.set()
+
+    # Help text first, real quick URL second: only the quick URL is set.
+    shim = make_shim(
+        [
+            "https://developers.cloudflare.com",
+            "https://quick-test.trycloudflare.com",
+        ]
+    )
+    url_event = threading.Event()
+    urls: list[str] = []
+
+    def on_url(url: str) -> None:
+        urls.append(url)
+        url_event.set()
+
+    mgr = TunnelManager(
+        cloudflared_finder=lambda: shim,
+        config_dir=tmp_path / "cfg",
+        on_state=on_state,
+        on_url=on_url,
+    )
+
+    assert mgr.start_quick(8765) is True
+    assert url_event.wait(timeout=5)
+    assert urls == ["https://quick-test.trycloudflare.com"]
+    assert mgr.url == "https://quick-test.trycloudflare.com"
+    assert "developers.cloudflare.com" not in urls
+    mgr.stop()
+
+    # Help text alone, then exit 0: nothing may latch.
+    shim = make_shim(["https://developers.cloudflare.com"])
+    urls.clear()
+    error_event.clear()
+    mgr = TunnelManager(
+        cloudflared_finder=lambda: shim,
+        config_dir=tmp_path / "cfg-2",
+        on_state=on_state,
+        on_url=urls.append,
+    )
+
+    assert mgr.start_quick(8765) is True
+    assert error_event.wait(timeout=5)
+    assert mgr.state is TunnelState.ERROR
+    assert mgr.url is None
+    assert urls == []
+    assert mgr.last_error is not None
+    assert "exited (0)" in mgr.last_error
+
+
+def test_process_exit_with_zero_sets_error_state_and_allows_restart(tmp_path):
+    # BULGU-20: a shim exiting 0 without a URL transitions to ERROR
+    # (crash-exit recovery) and a new quick start is allowed from ERROR.
+    shim = write_shim(tmp_path, "import sys\nsys.exit(0)\n")
+    error_event = threading.Event()
+
+    def on_state(state: TunnelState) -> None:
+        if state is TunnelState.ERROR:
+            error_event.set()
+
+    mgr = TunnelManager(
+        cloudflared_finder=lambda: shim,
+        config_dir=tmp_path / "cfg",
+        on_state=on_state,
+    )
+
+    assert mgr.start_quick(8765) is True
+    assert error_event.wait(timeout=5)
+    assert mgr.state is TunnelState.ERROR
+    assert mgr.is_running is False
+    assert mgr.last_error is not None
+    assert "exited (0)" in mgr.last_error
+
+    assert mgr.start_quick(8765) is True
+    mgr.stop()
+    assert mgr.state is TunnelState.OFF
