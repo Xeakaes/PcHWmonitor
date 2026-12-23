@@ -47,6 +47,40 @@ def _presentmon_path() -> str:
     return str(candidate)
 
 
+# Rate limiting: {ip: [timestamp, ...]} — max 10 connections per 60s.
+# Attempts are reserved before authentication and refunded on success so
+# legitimate clients are never locked out (BULGU-12).
+_MAX_CONNS_PER_MIN = 10
+_RATE_WINDOW = 60.0
+_conn_attempts: dict[str, list[float]] = {}
+
+
+def _reserve_attempt(ip: str) -> float | None:
+    """Reserve a connection attempt before authentication.
+
+    Prunes expired stamps, rejects once the per-IP cap is reached, and
+    records a new stamp. Returns the stamp on success or None when the
+    rate limit has been reached.
+    """
+    now = time.monotonic()
+    cutoff = now - _RATE_WINDOW
+    for known in list(_conn_attempts):
+        _conn_attempts[known] = [t for t in _conn_attempts[known] if t > cutoff]
+        if not _conn_attempts[known]:
+            del _conn_attempts[known]
+    if len(_conn_attempts.get(ip, ())) >= _MAX_CONNS_PER_MIN:
+        return None
+    _conn_attempts.setdefault(ip, []).append(now)
+    return now
+
+
+def _refund_attempt(ip: str, stamp: float) -> None:
+    """Refund a reserved attempt, e.g. after successful authentication."""
+    recent = _conn_attempts.get(ip, [])
+    if stamp in recent:
+        recent.remove(stamp)
+
+
 def build_app(
     *,
     simulate: bool = False,
@@ -117,10 +151,6 @@ def build_app(
     app.state.welcome = WelcomeMessage(intervalMs=interval_ms, serverName=pc_name, source=source_name, pcName=pc_name)
     app.state.token = token
     app.state.auth_timeout = auth_timeout
-    # Rate limiting: {ip: [timestamp, ...]} — max 10 connections per 60s
-    app.state._conn_attempts: dict[str, list[float]] = {}
-    app.state._MAX_CONNS_PER_MIN = 10
-    app.state._RATE_WINDOW = 60.0
 
     @app.get("/health")
     async def health():
@@ -146,26 +176,20 @@ def build_app(
             # app and CLI tools do not. Reject browser origins to block CSWSH.
             await ws.close(code=1008)
             return
-        # Rate limiting per client IP
+        # Reserve the attempt before authenticating so the cap trips before
+        # ws.accept(); the reservation is refunded on successful auth.
         client_ip = ws.client.host if ws.client else "unknown"
-        now = time.time()
-        attempts = app.state._conn_attempts.setdefault(client_ip, [])
-        # Prune old entries
-        cutoff = now - app.state._RATE_WINDOW
-        attempts[:] = [t for t in attempts if t > cutoff]
-        if not attempts:
-            app.state._conn_attempts.pop(client_ip, None)
-        if len(attempts) >= app.state._MAX_CONNS_PER_MIN:
-            logger.warning("rate limit: rejected connection from %s (%d in last %ds)",
-                           client_ip, len(attempts), int(app.state._RATE_WINDOW))
+        stamp = _reserve_attempt(client_ip)
+        if stamp is None:
+            logger.warning("rate limit: rejected connection from %s", client_ip)
             await ws.close(code=1008)
             return
-        attempts.append(now)
         await ws.accept()
         if app.state.token is not None and not await _authenticated(ws):
             logger.warning("client rejected: missing or invalid auth token")
             await ws.close(code=1008)
             return
+        _refund_attempt(client_ip, stamp)
         await ws.send_text(app.state.welcome.model_dump_json())
         hub.register(ws)
         logger.info("client connected (%d total)", hub.client_count)

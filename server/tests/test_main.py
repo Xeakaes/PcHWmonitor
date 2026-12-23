@@ -84,3 +84,34 @@ def test_ws_with_token_times_out_without_auth():
             with client.websocket_connect("/ws") as ws:
                 ws.receive_json()
         assert excinfo.value.code == 1008
+
+
+def test_rate_limit_counts_before_auth_and_refunds_on_success():
+    # BULGU-12: attempts are counted before auth and refunded on success.
+    from app import _MAX_CONNS_PER_MIN, _conn_attempts, _refund_attempt, _reserve_attempt
+
+    ip = "testclient"  # TestClient resolves ws.client.host to "testclient"
+    app = build_app(simulate=True, token="sekret")
+
+    _conn_attempts.clear()
+    max_conns = _MAX_CONNS_PER_MIN  # 10
+
+    # 1) MAX attempts succeed, the (MAX + 1)-th hits the cap.
+    for _ in range(max_conns):
+        assert _reserve_attempt(ip) is not None
+    assert _reserve_attempt(ip) is None
+
+    # 2) a successful auth round-trip refunds its reservation:
+    #    N - 1 failed attempts plus one success leaves one fewer entry
+    #    than the number of attempts made.
+    _conn_attempts.clear()
+    attempts = 5
+    for _ in range(attempts - 1):
+        assert _reserve_attempt(ip) is not None
+    with TestClient(app) as client:
+        with client.websocket_connect("/ws") as ws:
+            ws.send_json({"type": "auth", "token": "sekret"})
+            assert ws.receive_json()["type"] == "welcome"
+    assert len(_conn_attempts[ip]) == attempts - 1
+
+    _conn_attempts.clear()
