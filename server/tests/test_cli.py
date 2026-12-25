@@ -1,4 +1,7 @@
+import signal
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -47,3 +50,25 @@ def test_explicit_token_argument_still_wins(monkeypatch):
 
     assert touched == [], "load_or_create_token must not run when --token is given"
     assert captured.get("token") == "explicit-secret-123"
+
+
+def test_sigterm_stops_server_within_timeout():
+    # BULGU-37: SIGTERM must stop the server (and run cleanup) promptly;
+    # today the signal is unhandled outside uvicorn and the process is
+    # killed outright (rc=-15) without manager.stop() ever running.
+    server_dir = Path(__file__).resolve().parent.parent
+    proc = subprocess.Popen(
+        [sys.executable, "main.py", "--simulate", "--port", "0"],
+        cwd=str(server_dir),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        time.sleep(2.0)  # let it bind and start serving
+        proc.send_signal(signal.SIGTERM)
+        proc.wait(timeout=5)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=5)
+    assert proc.returncode == 0, f"server did not exit cleanly on SIGTERM (rc={proc.returncode})"

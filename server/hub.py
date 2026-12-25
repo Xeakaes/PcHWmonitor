@@ -29,15 +29,36 @@ class Hub:
         return len(self._clients)
 
     async def tick_forever(self) -> None:
-        while True:
-            started = time.monotonic()
-            try:
-                await self._broadcast_current()
-            except Exception:
-                # CancelledError is a BaseException; shutdown is unaffected.
-                logger.exception("broadcast tick failed; continuing")
-            elapsed = time.monotonic() - started
-            await asyncio.sleep(max(0.05, self._interval - elapsed))
+        try:
+            while True:
+                started = time.monotonic()
+                try:
+                    await self._broadcast_current()
+                except Exception:
+                    # CancelledError is a BaseException; shutdown is unaffected.
+                    logger.exception("broadcast tick failed; continuing")
+                elapsed = time.monotonic() - started
+                await asyncio.sleep(max(0.05, self._interval - elapsed))
+        except asyncio.CancelledError:
+            # BULGU-37: bound slow-client close tasks so the tick task's
+            # cancellation never orphans them for the event loop.
+            await self.shutdown()
+            raise
+
+    async def shutdown(self) -> None:
+        """Wait for outstanding slow-client close tasks, bounded by send_timeout.
+
+        Called on shutdown (and from tick_forever's cancellation path) so
+        `_closing` never leaves pending reader/close tasks behind.
+        """
+        tasks = [task for task in self._closing if not task.done()]
+        if not tasks:
+            return
+        _, pending = await asyncio.wait(tasks, timeout=self._send_timeout)
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.wait(pending, timeout=self._send_timeout)
 
     async def _broadcast_current(self) -> None:
         # BULGU-34: do not sample the data source when there are no clients.

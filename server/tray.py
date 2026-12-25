@@ -27,6 +27,9 @@ def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel:
     import pystray
 
     active_token = token or "(restart required)"
+    # Set by _show_exit (explicit user exit); the watch thread uses it to
+    # distinguish "user closed the app" from "the server died on its own".
+    exiting = threading.Event()
 
     def _connection_payload() -> str:
         from discovery import best_lan_ip
@@ -257,6 +260,7 @@ def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel:
         icon.notify(f"Tunnel URL:\n{tunnel.url}", "PC HW Monitor")
 
     def _show_exit(icon, item):
+        exiting.set()
         tunnel.stop()
         stop_event.set()
         icon.stop()
@@ -314,6 +318,22 @@ def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel:
         else None
     )
     threading.Thread(target=tunnel.apply_auto_start, args=(port, tls), daemon=True).start()
+
+    def _watch_server() -> None:
+        stop_event.wait()
+        if not exiting.is_set():
+            # The server thread died without an explicit exit (e.g. port in
+            # use, SIGTERM). Surface it instead of showing a stale QR/icon.
+            logger.error("server stopped unexpectedly; is port %d in use?", port)
+            try:
+                icon.notify(
+                    f"Server stopped. Port {port} may be in use by another program.",
+                    "PC HW Monitor",
+                )
+            except Exception:
+                logger.exception("tray shutdown notification failed")
+
+    threading.Thread(target=_watch_server, daemon=True).start()
     icon.run()
 
 

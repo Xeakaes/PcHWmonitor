@@ -3,6 +3,7 @@ import asyncio
 import logging
 import os
 import secrets
+import signal
 import sys
 from pathlib import Path
 
@@ -112,23 +113,28 @@ def main() -> None:
         logger.error("tunnel failed: %s", manager.last_error)
         sys.exit(1)
 
-    if getattr(sys, "frozen", False) and not args.simulate:
-        _run_with_tray(app, args.port, ssl_cert=ssl_cert, ssl_key=ssl_key, tunnel_manager=manager)
-    else:
-        scheme = "wss" if ssl_cert else "ws"
-        print(f"\n{'='*50}")
-        print(f"  ACCESS TOKEN: {token}")
-        print(f"  Enter this in the Android app's Access Key field")
-        if ssl_cert:
-            print(f"  SSL: enabled ({scheme}://)")
-        if manager.url:
-            print(f"  TUNNEL: {manager.url}")
-        elif args.tunnel is not None:
-            print(f"  TUNNEL: starting... check tray icon or logs")
-        print(f"{'='*50}\n")
-        asyncio.run(_run_forever(app, args.port, ssl_cert=ssl_cert, ssl_key=ssl_key))
-
-    manager.stop()
+    # uvicorn installs its own SIGTERM handler inside serve(), so install ours
+    # first: a SIGTERM before/outside uvicorn's handler becomes SystemExit(0)
+    # so the finally block below always runs and stops the tunnel.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    try:
+        if getattr(sys, "frozen", False) and not args.simulate:
+            _run_with_tray(app, args.port, ssl_cert=ssl_cert, ssl_key=ssl_key, tunnel_manager=manager)
+        else:
+            scheme = "wss" if ssl_cert else "ws"
+            print(f"\n{'='*50}")
+            print(f"  ACCESS TOKEN: {token}")
+            print(f"  Enter this in the Android app's Access Key field")
+            if ssl_cert:
+                print(f"  SSL: enabled ({scheme}://)")
+            if manager.url:
+                print(f"  TUNNEL: {manager.url}")
+            elif args.tunnel is not None:
+                print(f"  TUNNEL: starting... check tray icon or logs")
+            print(f"{'='*50}\n")
+            asyncio.run(_run_forever(app, args.port, ssl_cert=ssl_cert, ssl_key=ssl_key))
+    finally:
+        manager.stop()
 
 
 if __name__ == "__main__":

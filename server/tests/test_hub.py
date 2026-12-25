@@ -128,3 +128,34 @@ def test_no_clients_means_no_sampling():
     asyncio.run(hub._broadcast_current())
 
     assert calls["n"] == 0, "data source must not be sampled while idle"
+
+
+def test_shutdown_bounds_orphaned_close_tasks():
+    # BULGU-37: a reader task still pending at close must be awaited/cancelled
+    # within send_timeout, never left for the event loop.
+    class StallCloseWs(FakeWs):
+        async def close(self, code=None, reason=None):
+            await asyncio.sleep(30)  # simulates a stalled socket close
+
+    hub = Hub(sample=_message, interval_ms=50, send_timeout=0.05)
+    slow = StallCloseWs(delay=1.0)
+    hub.register(slow)
+
+    async def run() -> None:
+        tick = asyncio.create_task(hub.tick_forever())
+        while not hub._closing:
+            await asyncio.sleep(0.01)
+        pending = list(hub._closing)
+        assert pending, "expected a pending slow-client close task"
+        started = time.monotonic()
+        await hub.shutdown()
+        elapsed = time.monotonic() - started
+        assert elapsed < 1.0, f"shutdown took {elapsed:.2f}s, beyond send_timeout"
+        assert all(task.done() for task in pending), "pending close tasks must be done"
+        tick.cancel()
+        try:
+            await tick
+        except asyncio.CancelledError:
+            pass
+
+    asyncio.run(run())
