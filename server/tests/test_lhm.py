@@ -200,3 +200,29 @@ def test_loads_nan_keeps_message_available():
     assert msg.error is None
     assert msg.cpu is not None
     assert msg.cpu.loads == [5.0]
+
+
+def test_parse_drops_non_finite_temp_keeps_available():
+    # AMD Tctl can report NaN; a non-finite temp must not reach the message,
+    # otherwise json emits invalid strict JSON and the client rejects the
+    # whole payload.
+    adapter = LhmAdapter(lhm_url="http://x", http_client=object())
+    root = {
+        "Children": [
+            {
+                "Identifier": "/lhm/cpu/0",
+                "Text": "AMD Ryzen 7 7700X",
+                "HardwareType": "Cpu",
+                "Children": [
+                    {"SensorType": "Temperature", "Text": "Core (Tctl/Tdie)", "Value": float("nan")},
+                    {"SensorType": "Temperature", "Text": "Core (Tctl/Tdie)", "Value": float("inf")},
+                ],
+            }
+        ]
+    }
+    msg = adapter._parse(root)
+
+    assert msg.available is True
+    assert msg.error is None
+    assert msg.cpu is not None
+    assert msg.cpu.tempC is None

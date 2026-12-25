@@ -23,8 +23,16 @@ _CORE_CLOCK = re.compile(r"^(?:cpu |p-|e-)?core #\d+$")
 
 
 def _num(value) -> float | None:
-    """Accept numeric values or localized strings like '11,8 %' / '4729,8 MHz'."""
+    """Accept numeric values or localized strings like '11,8 %' / '4729,8 MHz'.
+
+    Non-finite floats (NaN, ±inf) are rejected and returned as None: they
+    would otherwise flow into the message, and Python's json emits NaN
+    (invalid strict JSON), which can make the Android client reject the
+    whole payload.
+    """
     if isinstance(value, (int, float)):
+        if not math.isfinite(value):
+            return None
         return float(value)
     if isinstance(value, str):
         match = _NUMBER.search(value)
