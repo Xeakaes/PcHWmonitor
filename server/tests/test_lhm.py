@@ -156,3 +156,47 @@ def test_parse_no_fans_returns_none():
     adapter = LhmAdapter(lhm_url="http://x", http_client=object())
     root = {"Children": [{"HardwareId": "/cpu", "Children": []}]}
     assert adapter._parse_fans(_hardware_nodes(root)) is None
+
+
+def test_loads_drops_nan_core_values():
+    from adapters.lhm import _loads
+
+    sensors = [
+        {"SensorType": "Load", "Text": "CPU Core #0", "Value": float("nan")},
+        {"SensorType": "Load", "Text": "CPU Core #1", "Value": 5.0},
+    ]
+    assert _loads(sensors) == [5.0]
+
+
+def test_loads_all_nan_returns_none():
+    from adapters.lhm import _loads
+
+    sensors = [
+        {"SensorType": "Load", "Text": "CPU Core #0", "Value": float("nan")},
+        {"SensorType": "Load", "Text": "CPU Core #1", "Value": float("nan")},
+    ]
+    assert _loads(sensors) is None
+
+
+def test_loads_nan_keeps_message_available():
+    adapter = LhmAdapter(lhm_url="http://x", http_client=object())
+    root = {
+        "Children": [
+            {
+                "Identifier": "/lhm/cpu/0",
+                "Text": "Intel Core i7-13700K",
+                "HardwareType": "Cpu",
+                "Children": [
+                    {"SensorType": "Load", "Text": "CPU Total", "Value": 34.5},
+                    {"SensorType": "Load", "Text": "CPU Core #0", "Value": float("nan")},
+                    {"SensorType": "Load", "Text": "CPU Core #1", "Value": 5.0},
+                ],
+            }
+        ]
+    }
+    msg = adapter._parse(root)
+
+    assert msg.available is True
+    assert msg.error is None
+    assert msg.cpu is not None
+    assert msg.cpu.loads == [5.0]

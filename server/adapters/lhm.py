@@ -1,4 +1,5 @@
 import logging
+import math
 import platform
 import re
 import time
@@ -127,7 +128,7 @@ def _loads(sensors: list[dict]) -> list[float] | None:
             continue
         if "core #" in str(sensor.get("Text", "")).lower():
             value = _num(sensor.get("Value"))
-            if value is not None:
+            if value is not None and math.isfinite(value):
                 per_core.append(value)
     return per_core or None
 
