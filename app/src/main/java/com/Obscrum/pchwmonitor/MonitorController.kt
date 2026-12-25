@@ -68,15 +68,14 @@ class MonitorController(
     }
 
     fun connect(ip: String, port: Int, token: String? = null, useTls: Boolean = false, hostname: String? = null) {
-        // If hostname is set (e.g. Cloudflare tunnel), use it directly
-        val target = if (!hostname.isNullOrBlank()) {
-            hostname.trim()
-        } else {
-            if (!isAllowedHost(ip)) {
-                _lastError.value = AppError.AddressInvalid
-                return
-            }
-            ip
+        // If hostname is set (e.g. Cloudflare tunnel), use it directly; otherwise the ip is the target host.
+        val target = if (!hostname.isNullOrBlank()) hostname.trim() else ip.trim()
+        // Plaintext sockets may only reach private hosts, no matter whether the host came from the ip
+        // or the hostname field. TLS is intentionally not host-gated (any host allowed). Refuse before
+        // building the URL so no socket is dialed.
+        if (!useTls && !isPrivateHost(target)) {
+            _lastError.value = AppError.AddressInvalid
+            return
         }
         val scheme = if (useTls) "wss" else "ws"
         val url = if (!hostname.isNullOrBlank()) {
@@ -103,17 +102,23 @@ class MonitorController(
     }
 
     companion object {
-        private fun isAllowedHost(host: String): Boolean {
-            // Allow known hostnames (Cloudflare tunnels, localhost, etc.)
+        internal fun isPrivateHost(host: String): Boolean {
             val lower = host.lowercase()
+            // Known private hostnames: localhost and private tunnel/mesh domains.
             if (lower == "localhost" || lower.endsWith(".trycloudflare.com") ||
                 lower.endsWith(".ts.net") || lower.endsWith(".netbird.cloud")
             ) return true
-            // Allow private IPs
-            val parts = host.split('.').mapNotNull { it.toIntOrNull() }
-            if (parts.size != 4 || parts.any { it !in 0..255 }) return false
-            val a = parts[0]
-            val b = parts[1]
+            // Exactly 4 dot-labels, and every label must parse as an int in 0..255.
+            // mapNotNull would silently drop non-numeric labels, so "10.0.0.1.evil.com"
+            // collapses to [10, 0, 0, 1] and looks like a private IP — that is the lookalike
+            // subnet bug this check closes.
+            val parts = lower.split('.')
+            if (parts.size != 4) return false
+            val nums = parts.mapNotNull { it.toIntOrNull() }
+            if (nums.size != 4) return false
+            if (nums.any { it !in 0..255 }) return false
+            val a = nums[0]
+            val b = nums[1]
             return a == 10 || (a == 172 && b in 16..31) || (a == 192 && b == 168) || a == 127 ||
                 (a == 100 && b in 64..127)
         }
