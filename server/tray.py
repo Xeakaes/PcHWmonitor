@@ -55,7 +55,7 @@ def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel:
                 )
             icon.notify("Connection info copied to clipboard.", "PC HW Monitor")
         except Exception:
-            icon.notify(f"Copy failed. Payload:\n{payload}", "PC HW Monitor")
+            icon.notify("Copy failed. Use 'Show QR' instead.", "PC HW Monitor")
 
     def _show_qr(icon, item):
         threading.Thread(target=_open_qr_window, args=(_connection_payload(),), daemon=True).start()
@@ -83,15 +83,13 @@ def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel:
             root.eval("tk::PlaceWindow . center")
             root.mainloop()
         except Exception as e:
-            logger.error("QR window failed: %s — payload: %s", e, payload)
+            logger.exception("QR window failed")
 
     def _show_info(icon, item):
         info_text = (
-            f"Port: {port}\n"
-            f"Token: {active_token}\n\n"
-            f"Enter this token in the Android app's\n"
-            f"Access Key field, then tap Connect.\n"
-            f"(Or use the app's 'Fill via QR' button.)"
+            f"Port: {port}\n\n"
+            f"Use 'Show QR' or 'Copy connection info'\n"
+            f"to get the access key for the Android app.\n\n"
         )
         if tunnel.is_running and tunnel.url:
             info_text += f"\n\nTunnel: {tunnel.url}"
