@@ -4,7 +4,7 @@ import math
 import subprocess
 import threading
 import time
-from collections import deque
+from collections import Counter, deque
 
 from schema import FpsInfo
 
@@ -34,11 +34,21 @@ def _percentile(values: list[float], pct: float) -> float:
     return ordered[idx]
 
 
+# Compositors keep producing frames; they must not become the FPS label target.
+_COMPOSITORS = frozenset({"dwm.exe"})
+
+
+def _busiest_app(window: list[tuple[str, float, float]], since: float) -> str:
+    names = [name for name, ts, _ in window if ts >= since] or [name for name, _, _ in window]
+    apps = [name for name in names if name.lower() not in _COMPOSITORS] or names
+    return Counter(apps).most_common(1)[0][0]
+
+
 def compute_fps(entries: list[tuple[str, float, float]], now: float, interval_s: float = 2.0, window_s: float = 30.0) -> FpsInfo | None:
     window = [e for e in entries if e[1] >= now - window_s]
     if not window:
         return None
-    app = window[-1][0]
+    app = _busiest_app(window, now - interval_s)
     frames = [(ts, ms) for name, ts, ms in window if name == app]
     if len(frames) < 2:
         return None

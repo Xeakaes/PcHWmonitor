@@ -119,6 +119,26 @@ def test_current_falls_back_to_last_two_when_interval_has_one_frame():
     assert info.current == 16.7
 
 
+def test_compute_fps_reports_busiest_non_compositor_app():
+    now = time.monotonic()
+    # game.exe at 144 fps (~6.94 ms/frame) vs dwm.exe at 60 fps (~16.67 ms/frame),
+    # interleaved over the last 10 s; a final dwm.exe frame makes it the last frame.
+    entries = []
+    t = now - 10.0
+    while t <= now:
+        entries.append(("game.exe", t, 1000.0 / 144.0))
+        t += 1.0 / 144.0
+    t = now - 10.0
+    while t <= now:
+        entries.append(("dwm.exe", t, 1000.0 / 60.0))
+        t += 1.0 / 60.0
+    entries.append(("dwm.exe", now, 1000.0 / 60.0))
+    entries.sort(key=lambda e: e[1])
+    info = compute_fps(entries, now)
+    assert info is not None
+    assert info.name == "game.exe"
+
+
 class _FakeStdout:
     def __init__(self, lines):
         self._lines = lines
