@@ -3,9 +3,7 @@ import asyncio
 import logging
 import os
 import secrets
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 from app import _run_forever, build_app
@@ -28,18 +26,6 @@ def _redirect_noconsole_streams() -> None:
             logging.getLogger().addHandler(handler)
         except Exception:
             pass
-
-
-def _cleanup_cert(cert_path, key_path):
-    """Remove temporary cert files on exit."""
-    try:
-        Path(cert_path).unlink(missing_ok=True)
-    except Exception:
-        pass
-    try:
-        Path(key_path).unlink(missing_ok=True)
-    except Exception:
-        pass
 
 
 def main() -> None:
@@ -66,61 +52,18 @@ def main() -> None:
     ssl_cert = args.ssl_cert
     ssl_key = args.ssl_key
     if ssl_cert == "auto":
+        from certs import load_or_create_cert
+        from tunnel import default_config_dir
         import platform
         import socket
-        import subprocess
-        import tempfile
-        cert_fd, cert_path = tempfile.mkstemp(suffix=".pem")
-        key_fd, key_path = tempfile.mkstemp(suffix=".pem")
-        os.close(cert_fd)
-        os.close(key_fd)
         hostname = platform.node()
         # Resolve local IP for SAN
         try:
             local_ip = socket.gethostbyname(hostname)
         except Exception:
             local_ip = "127.0.0.1"
-        # Create openssl config with SAN (IP + DNS)
-        cfg_fd, cfg_path = tempfile.mkstemp(suffix=".cnf")
-        os.close(cfg_fd)
-        with open(cfg_path, "w") as f:
-            f.write(f"[req]\ndistinguished_name = req_dn\nx509_extensions = v3_req\nprompt = no\n\n")
-            f.write(f"[req_dn]\nCN = {hostname}\n\n")
-            f.write(f"[v3_req]\nsubjectAltName = @alt_names\n\n")
-            f.write(f"[alt_names]\nDNS.1 = {hostname}\nDNS.2 = localhost\nIP.1 = {local_ip}\nIP.2 = 127.0.0.1\n")
-        try:
-            subprocess.run([
-                "openssl", "req", "-x509", "-newkey", "rsa:2048",
-                "-keyout", key_path, "-out", cert_path,
-                "-days", "365", "-nodes",
-                "-config", cfg_path,
-            ], check=True)
-        finally:
-            try:
-                os.unlink(cfg_path)
-            except Exception:
-                pass
-        ssl_cert = cert_path
-        ssl_key = key_path
-        # Compute SPKI hash (what OkHttp CertificatePinner expects)
-        try:
-            result = subprocess.run([
-                "openssl", "x509", "-in", cert_path, "-noout",
-                "-pubkey", "-outform", "DER",
-            ], capture_output=True, check=True)
-            spki_der = result.stdout
-            import hashlib
-            spki_sha256 = hashlib.sha256(spki_der).digest()
-            import base64
-            spki_b64 = base64.b64encode(spki_sha256).decode()
-            logger.info("auto-generated self-signed cert: %s", ssl_cert)
-            logger.info("cert SPKI pin (sha256/%s) — add this to the Android app", spki_b64)
-            print(f"\n  CERT PIN: sha256/{spki_b64}")
-            print(f"  Add this to the Android app when prompted to trust the certificate\n")
-        except Exception as e:
-            logger.warning("could not compute SPKI pin: %s", e)
-        import atexit
-        atexit.register(lambda: _cleanup_cert(ssl_cert, ssl_key))
+        # Persist a self-signed cert (pin is stable across restarts)
+        ssl_cert, ssl_key, _ = load_or_create_cert(default_config_dir(), hostname, local_ip)
 
     app = build_app(simulate=args.simulate, lhm_url=args.lhm_url, interval_ms=args.interval, source=args.source, fps_process=args.fps_process, token=token)
     if args.simulate:
