@@ -252,10 +252,8 @@ class TunnelManager:
             return []
         tunnels: list[TunnelInfo] = []
         for line in (result.stdout or "").splitlines():
-            if line.startswith("ID") or line.startswith("---") or not line.strip():
-                continue
             parts = line.split()
-            if len(parts) >= 2:
+            if len(parts) >= 2 and _UUID_RE.match(parts[0]):
                 tunnels.append(TunnelInfo(id=parts[0], name=parts[1]))
         return tunnels
 

@@ -178,9 +178,10 @@ def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel:
         listbox.bind("<Double-Button-1>", on_ok)
         listbox.focus_set()
         dialog.protocol("WM_DELETE_WINDOW", on_cancel)
-        dialog.eval("tk::PlaceWindow . center")
+        dialog.update_idletasks()
+        root.tk.call("tk::PlaceWindow", dialog, "center")
+        root.wait_window(dialog)
         root.destroy()
-        dialog.mainloop()
         if selected[0] is None:
             return
         if selected[0] == "+ Create new tunnel":

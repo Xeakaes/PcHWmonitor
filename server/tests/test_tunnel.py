@@ -7,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tunnel import (  # noqa: E402
     TunnelConfig,
+    TunnelInfo,
     TunnelManager,
     TunnelState,
     load_tunnel_config,
@@ -258,6 +259,25 @@ def test_parse_tunnel_id_variants():
         == "11111111-2222-3333-4444-555555555555"
     )
     assert parse_tunnel_id("some output\nsome error text") is None
+
+
+TUNNEL_LIST_WITH_PROSE = (
+    'print("ID                                   NAME     CREATED")\n'
+    'print("------------------------------------ -------- ----------")\n'
+    'print("can you get more details? try cloudflared help")\n'
+    'print("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee pc       2026-01-01")\n'
+)
+
+
+def test_list_tunnels_filters_non_uuid_lines(tmp_path):
+    # cloudflared prints help/prose lines between the header and the real
+    # entries; only "<uuid> <name>" lines may become TunnelInfo.
+    shim = write_shim(tmp_path, TUNNEL_LIST_WITH_PROSE)
+    mgr = TunnelManager(cloudflared_finder=lambda: shim, config_dir=tmp_path / "cfg")
+    tunnels = mgr.list_tunnels()
+    assert tunnels == [
+        TunnelInfo(id="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", name="pc")
+    ]
 
 
 def test_write_ingress_config_exact_content(tmp_path):
