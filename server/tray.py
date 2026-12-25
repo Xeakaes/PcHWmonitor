@@ -125,7 +125,12 @@ def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel:
 
     def _choose_named_tunnel():
         """Run tunnel.list_tunnels() + picker on a daemon thread (not the tray thread)."""
-        existing = tunnel.list_tunnels()
+        try:
+            existing = tunnel.list_tunnels()
+        except Exception:
+            logger.exception("failed to list cloudflare tunnels")
+            icon.notify("Tunnel list failed. See logs for details.", "PC HW Monitor")
+            return
         if existing:
             _pick_tunnel(existing)
         else:
