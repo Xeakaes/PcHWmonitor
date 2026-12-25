@@ -23,16 +23,15 @@ def test_token_file_mode_is_0600(tmp_path):
     assert mode == 0o600
 
 
-def test_explicit_token_argument_still_wins():
+def test_explicit_token_argument_still_wins(monkeypatch):
     import cli
 
     touched = []
-    monkeypatch = pytest.MonkeyPatch()
     monkeypatch.setattr(cli, "load_or_create_token", lambda d: touched.append(d))
 
     captured = {}
     monkeypatch.setattr(cli, "build_app", lambda **kw: captured.update(kw) or object())
-    monkeypatch.setattr(cli.asyncio, "run", lambda func, *a, **k: None)
+    monkeypatch.setattr(cli.asyncio, "run", lambda coro, *a, **k: coro.close())
 
     class _Manager:
         url = None
@@ -44,10 +43,7 @@ def test_explicit_token_argument_still_wins():
     monkeypatch.setattr(cli, "TunnelManager", lambda **kw: _Manager())
     monkeypatch.setattr(sys, "argv", ["pchw", "--token", "explicit-secret-123"])
 
-    try:
-        cli.main()
-    finally:
-        monkeypatch.undo()
+    cli.main()
 
     assert touched == [], "load_or_create_token must not run when --token is given"
     assert captured.get("token") == "explicit-secret-123"
