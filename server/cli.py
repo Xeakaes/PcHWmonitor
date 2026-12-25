@@ -8,7 +8,7 @@ from pathlib import Path
 
 from app import _run_forever, build_app
 from tray import _run_with_tray
-from tunnel import TunnelManager
+from tunnel import TunnelManager, default_config_dir
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("pchw.cli")
@@ -28,6 +28,27 @@ def _redirect_noconsole_streams() -> None:
             pass
 
 
+def load_or_create_token(config_dir: Path) -> str:
+    """Return the persisted access token, creating one (mode 0600) if missing.
+
+    Reads ``<config_dir>/token`` if present and non-empty, otherwise generates
+    ``secrets.token_urlsafe(32)`` and writes it with mode 0600 so the token
+    survives restarts without being readable by other users.
+    """
+    config_dir = Path(config_dir)
+    config_dir.mkdir(parents=True, exist_ok=True)
+    token_path = config_dir / "token"
+    if token_path.exists():
+        token = token_path.read_text(encoding="utf-8").strip()
+        if token:
+            return token
+    token = secrets.token_urlsafe(32)
+    fd = os.open(token_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(token)
+    return token
+
+
 def main() -> None:
     _redirect_noconsole_streams()
     parser = argparse.ArgumentParser(description="PC HW Monitor bridge server")
@@ -45,15 +66,15 @@ def main() -> None:
     parser.add_argument("--tunnel-hostname", default=None, help="public hostname for a named tunnel (falls back to saved tunnel config)")
     args = parser.parse_args()
 
-    # Always require auth: auto-generate if not provided
-    token = args.token if args.token else secrets.token_urlsafe(16)
+    # Always require auth: reuse persisted token, auto-generate if missing.
+    # An explicit --token always wins and is never written to disk.
+    token = args.token if args.token else load_or_create_token(default_config_dir())
 
     # SSL setup
     ssl_cert = args.ssl_cert
     ssl_key = args.ssl_key
     if ssl_cert == "auto":
         from certs import load_or_create_cert
-        from tunnel import default_config_dir
         import platform
         import socket
         hostname = platform.node()
