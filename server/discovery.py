@@ -21,6 +21,7 @@ BROADCAST_ADDRESS = "255.255.255.255"
 def get_local_ip() -> str:
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
             s.connect(("255.255.255.255", 1))
             return s.getsockname()[0]
     except Exception:
@@ -116,7 +117,6 @@ def start_broadcast(server_port: int, server_name: str | None = None) -> threadi
     if server_name is None:
         server_name = platform.node() or "PC-HW-Monitor"
 
-    local_ip = get_local_ip()
     stop_event = threading.Event()
 
     def broadcast_loop():
@@ -124,17 +124,19 @@ def start_broadcast(server_port: int, server_name: str | None = None) -> threadi
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 
-        payload = json.dumps({
-            "magic": MAGIC,
-            "name": server_name,
-            "ip": local_ip,
-            "port": server_port,
-            "version": "1.5",
-        }).encode("utf-8")
-
         logger.info("discovery broadcast started on %s:%d", "0.0.0.0", BROADCAST_PORT)
 
         while not stop_event.is_set():
+            # Recompute every tick: DHCP, Wi-Fi and VPN can change the LAN IP;
+            # never announce a stale (or loopback) address.
+            local_ip = best_lan_ip()
+            payload = json.dumps({
+                "magic": MAGIC,
+                "name": server_name,
+                "ip": local_ip,
+                "port": server_port,
+                "version": "1.5",
+            }).encode("utf-8")
             targets = interface_broadcast_addresses()
             # Subnet-directed broadcast (e.g. 192.168.1.255) survives routers
             # that swallow the global 255.255.255.255 packet; also cover the
