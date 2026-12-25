@@ -43,6 +43,26 @@ def test_build_app_simulate_uses_simulator():
     assert app.state.welcome.source == "simulator"
 
 
+def test_build_app_passes_sample_interval_to_system_adapter(monkeypatch):
+    # Regression guard for app.py:123: build_app must forward interval_ms
+    # (converted to seconds) to SystemAdapter. If that line is reverted to a
+    # bare SystemAdapter() the interval is lost and this test fails.
+    captured: dict[str, float] = {}
+
+    class _StubSystemAdapter:
+        def __init__(self, interval: float = 1.0, _psutil=None):
+            captured["interval"] = interval
+            self._interval = interval
+
+        def sample(self):
+            return None, None
+
+    monkeypatch.setattr(app_module, "SystemAdapter", _StubSystemAdapter)
+    app = build_app(simulate=False, interval_ms=500)
+    assert app is not None
+    assert captured["interval"] == 0.5
+
+
 def test_build_app_accepts_fps_process_arg():
     app = build_app(simulate=True, fps_process="game.exe")
     assert app.state.fps_process == "game.exe"
