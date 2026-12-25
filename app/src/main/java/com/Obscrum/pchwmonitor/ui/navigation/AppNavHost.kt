@@ -67,6 +67,7 @@ import com.Obscrum.pchwmonitor.ui.theme.PaletteDefinitions
 import com.Obscrum.pchwmonitor.ui.history.HistoryMetric
 import com.Obscrum.pchwmonitor.ui.history.HistoryScreen
 import com.Obscrum.pchwmonitor.ui.settings.SettingsScreen
+import com.Obscrum.pchwmonitor.ui.RequestRuntimePermissions
 import com.Obscrum.pchwmonitor.ui.resolveError
 
 private data class NavItem(
@@ -94,6 +95,9 @@ fun AppNavHost(viewModel: MonitorViewModel, modifier: Modifier = Modifier) {
     LaunchedEffect(landscape) {
         if (landscape) navHidden = true
     }
+
+    val settings by viewModel.settings.collectAsState()
+    RequestRuntimePermissions(notificationsNeeded = settings.backgroundConnectAll)
 
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
