@@ -144,7 +144,7 @@ python3 -m venv .venv
 **Verify the server:**
 
 ```bash
-curl http://localhost:8765/health          # {"ok":true,"source":"..."}
+curl http://localhost:8765/health          # {"ok":true}
 .venv/bin/python smoke_test.py             # verifies welcome + 3 status messages
 .venv/bin/python -m pytest tests -v        # 78 server tests
 ```
@@ -418,7 +418,7 @@ python3 -m venv .venv
 **Sunucuyu doğrula:**
 
 ```bash
-curl http://localhost:8765/health          # {"ok":true,"source":"..."}
+curl http://localhost:8765/health          # {"ok":true}
 .venv/bin/python smoke_test.py             # welcome + 3 status mesajı doğrular
 .venv/bin/python -m pytest tests -v        # 78 sunucu testi
 ```
