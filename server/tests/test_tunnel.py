@@ -323,7 +323,7 @@ def test_ingress_config_marks_no_tls_verify_when_tls(tmp_path):
     assert "originRequest" not in text2
 
 
-def test_route_dns_tolerates_already_exists(tmp_path):
+def test_route_dns_fails_on_already_exists(tmp_path):
     exists_dir = tmp_path / "already"
     exists_dir.mkdir()
     shim_exists = write_shim(
@@ -332,7 +332,7 @@ def test_route_dns_tolerates_already_exists(tmp_path):
         "print('ERR: pc.example.com already exists', file=sys.stderr)\n"
         "sys.exit(1)\n",
     )
-    assert route_dns(shim_exists, "pc", "pc.example.com") is True
+    assert route_dns(shim_exists, "pc", "pc.example.com") is False
 
     denied_dir = tmp_path / "denied"
     denied_dir.mkdir()

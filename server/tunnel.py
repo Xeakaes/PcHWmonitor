@@ -586,8 +586,6 @@ def route_dns(cloudflared: Path, tunnel_name: str, hostname: str, timeout: float
     combined = (result.stdout or "") + (result.stderr or "")
     if result.returncode == 0:
         return True
-    if "already exists" in combined.lower():
-        return True
     logger.error(
         "tunnel route dns exited %s: %s", result.returncode, combined.strip()
     )
