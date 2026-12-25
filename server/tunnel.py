@@ -44,6 +44,16 @@ def find_cloudflared() -> Path | None:
     return _find_cloudflared()
 
 
+def named_tunnel_command(cloudflared, config, name) -> list[str]:
+    """Build the named-tunnel command: `cloudflared tunnel --config <path> run <name>`.
+
+    --config binds to the `tunnel` parent command, not to the `run` subcommand.
+    Placing it after `run` (`tunnel run --config ...`) makes real cloudflared
+    reject it with `flag provided but not defined: -config` (BULGU-03).
+    """
+    return [str(cloudflared), "tunnel", "--config", str(config), "run", name]
+
+
 class TunnelState(Enum):
     OFF = "off"
     STARTING = "starting"
@@ -278,7 +288,7 @@ class TunnelManager:
             if self._start_aborted():
                 return False
             process = subprocess.Popen(
-                [str(cloudflared), "tunnel", "run", "--config", str(cfg_path), name],
+                named_tunnel_command(cloudflared, cfg_path, name),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,

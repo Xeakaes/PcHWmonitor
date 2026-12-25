@@ -10,6 +10,7 @@ from tunnel import (  # noqa: E402
     TunnelManager,
     TunnelState,
     load_tunnel_config,
+    named_tunnel_command,
     parse_tunnel_id,
     route_dns,
     save_tunnel_config,
@@ -311,8 +312,8 @@ def test_start_named_existing_tunnel_no_create_and_ingress_written(tmp_path):
         "  - service: http_status:404\n"
     )
 
-    calls = wait_for_calls(tmp_path, "tunnel run --config")
-    assert "tunnel run --config" in calls
+    calls = wait_for_calls(tmp_path, "tunnel --config")
+    assert calls.rstrip().endswith("config.yml run pc")
     assert "tunnel create" not in calls
 
     mgr.stop()
@@ -781,7 +782,7 @@ def test_create_already_exists_relists_and_recovers(tmp_path):
     assert mgr.state is TunnelState.RUNNING
     cfg = load_tunnel_config(cfg_dir)
     assert cfg.tunnel_id == "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-    calls = wait_for_calls(tmp_path, "tunnel run --config")
+    calls = wait_for_calls(tmp_path, "tunnel --config")
     assert calls.count("tunnel list") == 2
     assert calls.count("tunnel create") == 1
 
