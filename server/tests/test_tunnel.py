@@ -133,6 +133,29 @@ def test_start_refused_while_process_alive(tmp_path):
     mgr.stop()
 
 
+def test_quick_tunnel_uses_https_origin_and_no_tls_verify_when_tls(tmp_path):
+    def start_with(tls: bool):
+        d = tmp_path / ("tls" if tls else "notls")
+        d.mkdir()
+        shim = logged_shim(d, "time.sleep(60)\n")
+        mgr = TunnelManager(
+            cloudflared_finder=lambda: shim,
+            config_dir=d / "cfg",
+        )
+        assert mgr.start_quick(8765, tls=tls) is True
+        calls = wait_for_calls(d, "--url", timeout=5)
+        mgr.stop()
+        return calls
+
+    calls_tls = start_with(True)
+    assert "--url https://localhost:8765" in calls_tls
+    assert "--no-tls-verify" in calls_tls
+
+    calls_plain = start_with(False)
+    assert "--url http://localhost:8765" in calls_plain
+    assert "--no-tls-verify" not in calls_plain
+
+
 def test_process_early_exit_marks_error(tmp_path):
     shim = write_shim(tmp_path, "import sys\nsys.exit(3)\n")
     error_event = threading.Event()
@@ -250,6 +273,34 @@ def test_write_ingress_config_exact_content(tmp_path):
     )
     assert path == cfg_dir / "cloudflared" / "config.yml"
     assert path.read_text(encoding="utf-8") == expected
+
+
+def test_ingress_config_marks_no_tls_verify_when_tls(tmp_path):
+    cfg_dir = tmp_path / "cfg"
+
+    path = write_ingress_config(cfg_dir, "tid", "pc.example.com", 8765, tls=True)
+    text = path.read_text(encoding="utf-8")
+    assert text == (
+        "tunnel: tid\n"
+        "ingress:\n"
+        "  - hostname: pc.example.com\n"
+        "    service: https://localhost:8765\n"
+        "    originRequest:\n"
+        "      noTLSVerify: true\n"
+        "  - service: http_status:404\n"
+    )
+
+    # Non-TLS stays byte-identical: http origin, no originRequest block.
+    path2 = write_ingress_config(cfg_dir, "tid", "pc.example.com", 8765, tls=False)
+    text2 = path2.read_text(encoding="utf-8")
+    assert text2 == (
+        "tunnel: tid\n"
+        "ingress:\n"
+        "  - hostname: pc.example.com\n"
+        "    service: http://localhost:8765\n"
+        "  - service: http_status:404\n"
+    )
+    assert "originRequest" not in text2
 
 
 def test_route_dns_tolerates_already_exists(tmp_path):

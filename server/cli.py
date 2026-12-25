@@ -97,14 +97,15 @@ def main() -> None:
         on_state=lambda s: logger.info("tunnel state: %s", s.value),
         on_url=lambda u: print(f"  TUNNEL: {u}"),
     )
+    tls = bool(ssl_cert)
     if args.tunnel == "quick":
-        ok = manager.start_quick(args.port)
+        ok = manager.start_quick(args.port, tls=tls)
     elif args.tunnel is not None:
         hostname = args.tunnel_hostname or manager.get_config().hostname
         if not hostname:
             logger.error("named tunnel needs a hostname (--tunnel-hostname or saved config)")
             sys.exit(1)
-        ok = manager.start_named(args.tunnel, hostname, args.port)
+        ok = manager.start_named(args.tunnel, hostname, args.port, tls=tls)
     else:
         ok = True
     if not ok:

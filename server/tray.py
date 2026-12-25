@@ -23,7 +23,7 @@ def _tray_image():
     return img
 
 
-def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel: TunnelManager) -> None:
+def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel: TunnelManager, tls: bool = False) -> None:
     import pystray
 
     active_token = token or "(restart required)"
@@ -103,7 +103,7 @@ def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel:
         if not tunnel.has_cloudflared():
             icon.notify("cloudflared.exe not found.\nPlace it next to PcHwMonitor.exe.", "PC HW Monitor")
             return
-        tunnel.start_quick(port)
+        tunnel.start_quick(port, tls=tls)
 
     def _start_named_tunnel(icon, item):
         if tunnel.is_running:
@@ -191,7 +191,7 @@ def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel:
             hostname = _resolve_hostname(name)
             if hostname is None:
                 return
-            threading.Thread(target=tunnel.start_named, args=(name, hostname, port), daemon=True).start()
+            threading.Thread(target=tunnel.start_named, args=(name, hostname, port), kwargs={"tls": tls}, daemon=True).start()
 
     def _ask_new_tunnel_name():
         """Ask for a new tunnel name + hostname, then start it."""
@@ -207,7 +207,7 @@ def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel:
         hostname = _resolve_hostname(tunnel_name)
         if hostname is None:
             return
-        threading.Thread(target=tunnel.start_named, args=(tunnel_name, hostname, port), daemon=True).start()
+        threading.Thread(target=tunnel.start_named, args=(tunnel_name, hostname, port), kwargs={"tls": tls}, daemon=True).start()
 
     def _cloudflare_login(icon, item):
         if not tunnel.has_cloudflared():
@@ -312,7 +312,7 @@ def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel:
         if s is TunnelState.ERROR
         else None
     )
-    threading.Thread(target=tunnel.apply_auto_start, args=(port,), daemon=True).start()
+    threading.Thread(target=tunnel.apply_auto_start, args=(port, tls), daemon=True).start()
     icon.run()
 
 
@@ -336,7 +336,7 @@ def _run_with_tray(
     thread = threading.Thread(target=_serve_in_thread, args=(app, port, stop_event, ssl_cert, ssl_key), daemon=True)
     thread.start()
     tunnel = tunnel_manager if tunnel_manager is not None else TunnelManager()
-    _run_tray(stop_event, token=app.state.token, port=port, tunnel=tunnel)
+    _run_tray(stop_event, token=app.state.token, port=port, tunnel=tunnel, tls=bool(ssl_cert))
     tunnel.stop()
     thread.join(timeout=5)
     if app.state.fps_adapter is not None:

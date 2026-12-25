@@ -75,6 +75,11 @@ _QUICK_URL_RE = re.compile(
 )
 
 
+def _origin_url(port: int, tls: bool) -> str:
+    """Origin address cloudflared dials: https when the local server has TLS."""
+    return f"{'https' if tls else 'http'}://localhost:{port}"
+
+
 class TunnelManager:
     """Owns one cloudflared subprocess: quick tunnel, state, lifecycle."""
 
@@ -180,7 +185,7 @@ class TunnelManager:
             except Exception:
                 pass
 
-    def start_quick(self, port: int) -> bool:
+    def start_quick(self, port: int, tls: bool = False) -> bool:
         if not self._begin_start():
             return False
         cloudflared = self._finder()
@@ -190,7 +195,10 @@ class TunnelManager:
             return False
         if self._start_aborted():
             return False
-        cmd = [str(cloudflared), "tunnel", "--url", f"http://localhost:{port}"]
+        cmd = [str(cloudflared), "tunnel", "--url", _origin_url(port, tls)]
+        if tls:
+            # localhost only: the local server's self-signed cert is not publicly trusted.
+            cmd.append("--no-tls-verify")
         logger.info("starting cloudflare tunnel: %s", " ".join(cmd))
         try:
             process = subprocess.Popen(
@@ -251,7 +259,7 @@ class TunnelManager:
                 tunnels.append(TunnelInfo(id=parts[0], name=parts[1]))
         return tunnels
 
-    def start_named(self, name: str, hostname: str, port: int) -> bool:
+    def start_named(self, name: str, hostname: str, port: int, tls: bool = False) -> bool:
         # Single-start design: only the caller thread and the output reader mutate state.
         if not self._begin_start():
             return False
@@ -274,7 +282,7 @@ class TunnelManager:
                 return False
             if self._start_aborted():
                 return False
-            cfg_path = write_ingress_config(cfg_dir, tunnel_id, hostname, port)
+            cfg_path = write_ingress_config(cfg_dir, tunnel_id, hostname, port, tls=tls)
             if self._start_aborted():
                 return False
             if not route_dns(
@@ -327,14 +335,14 @@ class TunnelManager:
         ).start()
         return True
 
-    def apply_auto_start(self, port: int) -> bool:
+    def apply_auto_start(self, port: int, tls: bool = False) -> bool:
         # Synchronous (caller threads it); an already-running tunnel wins (spec 4.3).
         if self.is_running:
             return False
         cfg = self.get_config()
         if not (cfg.auto_start and cfg.tunnel_name and cfg.hostname):
             return False
-        return self.start_named(cfg.tunnel_name, cfg.hostname, port)
+        return self.start_named(cfg.tunnel_name, cfg.hostname, port, tls=tls)
 
     def login(self) -> bool:
         cloudflared = self._finder()
@@ -554,14 +562,16 @@ def parse_tunnel_id(output: str) -> str | None:
     return None
 
 
-def write_ingress_config(config_dir: Path, tunnel_id: str, hostname: str, port: int) -> Path:
+def write_ingress_config(config_dir: Path, tunnel_id: str, hostname: str, port: int, tls: bool = False) -> Path:
     path = config_dir / "cloudflared" / "config.yml"
     path.parent.mkdir(parents=True, exist_ok=True)
+    origin = "    originRequest:\n      noTLSVerify: true\n" if tls else ""
     path.write_text(
         f"tunnel: {tunnel_id}\n"
         f"ingress:\n"
         f"  - hostname: {hostname}\n"
-        f"    service: http://localhost:{port}\n"
+        f"    service: {_origin_url(port, tls)}\n"
+        f"{origin}"
         f"  - service: http_status:404\n",
         encoding="utf-8",
     )
