@@ -75,6 +75,7 @@ class LhmLibAdapter:
         computer.IsCpuEnabled = True
         computer.IsGpuEnabled = True
         computer.IsMemoryEnabled = True
+        computer.IsMotherboardEnabled = True  # BULGU-23: enable motherboard group so cpu and case fans are read
         computer.Open()
         self._computer = computer
 
