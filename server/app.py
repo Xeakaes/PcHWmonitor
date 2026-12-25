@@ -120,7 +120,7 @@ def build_app(
         fps_adapter = None
         base_sample = sample
     else:
-        system_adapter = SystemAdapter()
+        system_adapter = SystemAdapter(interval=interval_ms / 1000.0)
         exe_path = _presentmon_path()
         fps_adapter = PresentMonFps(exe_path=exe_path, process_name=fps_process or None)
         if not fps_adapter.start():
