@@ -143,7 +143,7 @@ def build_app(
         return message
 
     hub = Hub(sample=composite, interval_ms=interval_ms)
-    app = FastAPI(title="PC HW Monitor bridge")
+    app = FastAPI(title="PC HW Monitor bridge", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.hub = hub
     app.state.fps_process = fps_process
     app.state.fps_adapter = fps_adapter
@@ -154,7 +154,7 @@ def build_app(
 
     @app.get("/health")
     async def health():
-        return {"ok": True, "source": source_name, "clients": hub.client_count, "token_required": token is not None}
+        return {"ok": True}
 
     async def _authenticated(ws: WebSocket) -> bool:
         try:

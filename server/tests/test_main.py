@@ -11,6 +11,13 @@ import app as app_module  # noqa: E402
 from app import build_app  # noqa: E402
 
 
+@pytest.fixture
+def client():
+    app = build_app(simulate=True)
+    with TestClient(app) as c:
+        yield c
+
+
 @pytest.fixture(autouse=True)
 def no_presentmon_binary(monkeypatch):
     monkeypatch.setattr(app_module, "_presentmon_path", lambda: "/nonexistent/PresentMon64.exe")
@@ -115,3 +122,10 @@ def test_rate_limit_counts_before_auth_and_refunds_on_success():
     assert len(_conn_attempts[ip]) == attempts - 1
 
     _conn_attempts.clear()
+
+
+def test_health_returns_ok_only_and_docs_disabled(client):
+    res = client.get("/health")
+    assert res.json() == {"ok": True}
+    assert client.get("/docs").status_code == 404
+    assert client.get("/openapi.json").status_code == 404
