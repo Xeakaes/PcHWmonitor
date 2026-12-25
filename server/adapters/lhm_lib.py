@@ -10,7 +10,7 @@ import math
 from schema import CpuInfo, FanInfo, GpuInfo, PcInfo, RamInfo, StatusMessage
 
 logger = logging.getLogger("pchw.lhm_lib")
-from adapters.lhm import _clock_max, _find, _find_first, _loads
+from adapters.lhm import CPU_POWER_NAMES, CPU_TEMP_NAMES, _clock_max, _find, _find_first, _loads
 
 
 def _safe(val):
@@ -112,9 +112,9 @@ class LhmLibAdapter:
         return CpuInfo(
             name=node.Name,
             usagePct=_safe(_find(sensors, ("Load",), "cpu total")),
-            tempC=_safe(_find_first(sensors, ("Temperature",), "cpu package", "core max")),
+            tempC=_safe(_find_first(sensors, ("Temperature",), *CPU_TEMP_NAMES)),
             clockMhz=_safe(_find_first(sensors, ("Clock",), "core max") or _clock_max(sensors)),
-            powerW=_safe(_find_first(sensors, ("Power",), "cpu package", "cpu total power")),
+            powerW=_safe(_find_first(sensors, ("Power",), *CPU_POWER_NAMES)),
             loads=_loads(sensors),
         )
 

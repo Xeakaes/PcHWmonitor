@@ -11,6 +11,15 @@ logger = logging.getLogger("pchw.lhm")
 
 _NUMBER = re.compile(r"[-+]?\d+(?:[.,]\d+)?")
 
+# Sensor name substrings matched (case-insensitive) for Intel and AMD Zen CPUs.
+# AMD Zen names per LibreHardwareMonitor 0.9.6 (Amd17Cpu.cs):
+#   Core (Tctl/Tdie) temperature, Package power, Core #N clocks.
+CPU_TEMP_NAMES = ("cpu package", "core max", "core (tctl/tdie)", "core (tdie)", "core (tctl)")
+CPU_POWER_NAMES = ("cpu package", "cpu total power", "package")
+
+# Per-core clocks: "Core #0", "CPU Core #1", "P-Core #2", "E-Core #3" ...
+_CORE_CLOCK = re.compile(r"^(?:cpu |p-|e-)?core #\d+$")
+
 
 def _num(value) -> float | None:
     """Accept numeric values or localized strings like '11,8 %' / '4729,8 MHz'."""
@@ -95,13 +104,16 @@ def _find_first(sensors: list[dict], types: tuple[str, ...], *names: str) -> flo
 
 
 def _clock_max(sensors: list[dict]) -> float | None:
-    """Fallback for CPUs whose max core clock sensor is missing (LHM >= 0.9.6)."""
+    """Fallback for CPUs whose max core clock sensor is missing (LHM >= 0.9.6).
+
+    Matches per-core clocks: "Core #0", "CPU Core #1", "P-Core #2", ...
+    """
     values = []
     for sensor in sensors:
         if _sensor_type(sensor) != "Clock":
             continue
-        text = str(sensor.get("Text", "")).lower()
-        if "p-core" in text or "e-core" in text:
+        text = str(sensor.get("Text", "")).strip().lower()
+        if _CORE_CLOCK.match(text):
             value = _num(sensor.get("Value"))
             if value is not None:
                 values.append(value)
@@ -163,9 +175,9 @@ class LhmAdapter:
         return CpuInfo(
             name=node.get("Text"),
             usagePct=_find(sensors, ("Load",), "cpu total"),
-            tempC=_find_first(sensors, ("Temperature",), "cpu package", "core max"),
+            tempC=_find_first(sensors, ("Temperature",), *CPU_TEMP_NAMES),
             clockMhz=_find_first(sensors, ("Clock",), "core max") or _clock_max(sensors),
-            powerW=_find_first(sensors, ("Power",), "cpu package", "cpu total power"),
+            powerW=_find_first(sensors, ("Power",), *CPU_POWER_NAMES),
             loads=_loads(sensors),
         )
 

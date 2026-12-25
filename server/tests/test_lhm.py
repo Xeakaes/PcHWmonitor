@@ -68,6 +68,39 @@ def test_lhm_maps_all_sensors():
     assert msg.pc.source == "librehardwaremonitor"
 
 
+def test_lhm_amd_zen_sensor_names():
+    # AMD Zen sensor names per LHM 0.9.6 (Amd17Cpu.cs): Core (Tctl/Tdie) temp,
+    # Package power, Core #N clocks. No real AMD hardware; fixture evidence only.
+    payload = {
+        "Identifier": "/lhm",
+        "Text": "LibreHardwareMonitor",
+        "Children": [
+            {
+                "Identifier": "/lhm/cpu/0",
+                "Text": "AMD Ryzen 7 7700X",
+                "HardwareType": "Cpu",
+                "Children": [
+                    { "Text": "Core (Tctl/Tdie)", "SensorType": "Temperature", "Value": 65.5 },
+                    { "Text": "Package", "SensorType": "Power", "Value": 88.0 },
+                    { "Text": "Core #0", "SensorType": "Clock", "Value": 4200.0 },
+                    { "Text": "Core #1", "SensorType": "Clock", "Value": 4150.0 },
+                    { "Text": "Core #2", "SensorType": "Clock", "Value": 4300.0 },
+                    { "Text": "Core #3", "SensorType": "Clock", "Value": 4100.0 },
+                ],
+            }
+        ],
+    }
+    msg = _adapter(payload).fetch()
+
+    assert msg.available is True
+    assert msg.error is None
+    assert msg.cpu is not None
+    assert msg.cpu.name == "AMD Ryzen 7 7700X"
+    assert msg.cpu.tempC == 65.5
+    assert msg.cpu.powerW == 88.0
+    assert msg.cpu.clockMhz == 4300.0
+
+
 def test_lhm_unavailable_on_transport_error():
     msg = _adapter(error=True).fetch()
     assert msg.available is False
