@@ -5,7 +5,10 @@ set PY=server\.venv\Scripts\python.exe
 if not defined LHMDIR set LHMDIR=C:\Users\msi\LibreHardwareMonitor
 set VENDOR=server\vendor
 set PRESENTMON=server\presentmon\PresentMon64.exe
-if not defined CLOUDFLARED_VER set CLOUDFLARED_VER=2026.9.3
+REM CLOUDFLARED_VERSION is single-sourced from .github/workflows/exe.yml env: the workflow pins it,
+REM verifies its sha256, and downloads cloudflared into vendor\ before build_exe.bat runs. This
+REM default only applies to local/manual builds; in CI the env var is already set.
+if defined CLOUDFLARED_VERSION (set "CLOUDFLARED_VER=%CLOUDFLARED_VERSION%") else set CLOUDFLARED_VER=2026.9.3
 if not exist "%VENDOR%" mkdir "%VENDOR%"
 REM embed cloudflared.exe so the tunnel works without a side-by-side binary
 if not exist "%VENDOR%\cloudflared.exe" (

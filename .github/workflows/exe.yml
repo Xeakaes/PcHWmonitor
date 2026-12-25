@@ -19,8 +19,11 @@ concurrency:
 
 env:
   LHM_VERSION: "0.9.6"
+  LHM_SHA256: "086d9f1b5a99e643edc2cfaaac16051685b551e4c5ac0b32a57c58c0e529c001"
   PRESENTMON_VERSION: "2.5.1"
+  PRESENTMON_SHA256: "9bec3083069f58f911e6a512f4806db51a27bd096103087bc1d05ef54c80a191"
   CLOUDFLARED_VERSION: "2026.9.3"
+  CLOUDFLARED_SHA256: "f096265ec2fcbe9bb6e2d64268db167ced3fcbb83d894bdb9e2fcdb26f2ea7e2"
 
 jobs:
   exe:
@@ -46,20 +49,25 @@ jobs:
           server\.venv\Scripts\python -m pip install --upgrade pip
           server\.venv\Scripts\python -m pip install -r server\requirements.txt pyinstaller pythonnet
 
-      - name: Fetch LibreHardwareMonitor ${{ env.LHM_VERSION }}
+      - name: Fetch pinned binaries (cloudflared, PresentMon, LHM)
         shell: pwsh
         run: |
+          function Get-Pinned($Uri, $OutFile, $Sha256) {
+            Invoke-WebRequest -Uri $Uri -OutFile $OutFile
+            $actual = (Get-FileHash $OutFile -Algorithm SHA256).Hash
+            if ($actual -ne $Sha256) { throw "SHA-256 mismatch for $Uri : $actual" }
+          }
+          New-Item -ItemType Directory -Force server\vendor | Out-Null
+          # cloudflared version is single-sourced from CLOUDFLARED_VERSION in this workflow's env;
+          # build_exe.bat reads the same var (local default only for manual builds).
+          Get-Pinned "https://github.com/cloudflare/cloudflared/releases/download/$env:CLOUDFLARED_VERSION/cloudflared-windows-amd64.exe" "server\vendor\cloudflared.exe" $env:CLOUDFLARED_SHA256
+          Get-Pinned "https://github.com/GameTechDev/PresentMon/releases/download/v$env:PRESENTMON_VERSION/PresentMon-$env:PRESENTMON_VERSION-x64.exe" "server\presentmon\PresentMon64.exe" $env:PRESENTMON_SHA256
           $zip = Join-Path $env:RUNNER_TEMP "LibreHardwareMonitor.zip"
-          Invoke-WebRequest -Uri "https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases/download/v$env:LHM_VERSION/LibreHardwareMonitor.zip" -OutFile $zip
+          Get-Pinned "https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases/download/v$env:LHM_VERSION/LibreHardwareMonitor.zip" $zip $env:LHM_SHA256
           $dest = Join-Path $env:RUNNER_TEMP "lhm"
           Expand-Archive -Path $zip -DestinationPath $dest -Force
           if (-not (Test-Path (Join-Path $dest "LibreHardwareMonitorLib.dll"))) { throw "LibreHardwareMonitorLib.dll missing from LHM zip" }
           "LHMDIR=$dest" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-
-      - name: Fetch PresentMon ${{ env.PRESENTMON_VERSION }}
-        shell: pwsh
-        run: |
-          Invoke-WebRequest -Uri "https://github.com/GameTechDev/PresentMon/releases/download/v$env:PRESENTMON_VERSION/PresentMon-$env:PRESENTMON_VERSION-x64.exe" -OutFile server\presentmon\PresentMon64.exe
 
       - name: Build EXE
         shell: cmd
