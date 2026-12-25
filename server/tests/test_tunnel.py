@@ -785,6 +785,7 @@ def test_create_already_exists_relists_and_recovers(tmp_path):
     calls = wait_for_calls(tmp_path, "tunnel --config")
     assert calls.count("tunnel list") == 2
     assert calls.count("tunnel create") == 1
+    assert "tunnel run --config" not in calls
 
     mgr.stop()
 
