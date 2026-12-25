@@ -119,12 +119,17 @@ def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel:
         if not _is_cloudflared_authenticated():
             icon.notify("Not authenticated with Cloudflare.\nPlease run 'Cloudflare Login' first.", "PC HW Monitor")
             return
-        # Check if there are existing tunnels to offer as choices
+        # Fetch the tunnel list and show the picker off the tray thread so the
+        # blocking cloudflared call doesn't freeze the tray UI (BULGU-39).
+        threading.Thread(target=_choose_named_tunnel, daemon=True).start()
+
+    def _choose_named_tunnel():
+        """Run tunnel.list_tunnels() + picker on a daemon thread (not the tray thread)."""
         existing = tunnel.list_tunnels()
         if existing:
-            threading.Thread(target=_pick_tunnel, args=(existing,), daemon=True).start()
+            _pick_tunnel(existing)
         else:
-            threading.Thread(target=_ask_new_tunnel_name, daemon=True).start()
+            _ask_new_tunnel_name()
 
     def _is_cloudflared_authenticated():
         """Check if cloudflared has a cert.pem (means user has logged in)."""

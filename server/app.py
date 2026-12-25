@@ -98,10 +98,15 @@ def build_app(
         pc_name = platform.node() or "SIM-PC"
     else:
         chosen = source
+        adapter = None
         if chosen == "auto":
-            chosen = "lib" if _lib_available() is not None else "http"
-        if chosen == "lib":
+            # Resolve the adapter once: reuse it for the lib branch instead of
+            # constructing LhmLibAdapter a second time (BULGU-39).
             adapter = _lib_available()
+            chosen = "lib" if adapter is not None else "http"
+        if chosen == "lib":
+            if adapter is None:
+                adapter = _lib_available()
             if adapter is not None:
                 sample = adapter.fetch
                 source_name = "lhm-lib"

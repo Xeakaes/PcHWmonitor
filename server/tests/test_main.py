@@ -38,6 +38,25 @@ def test_build_app_lib_source_requests_dll():
     assert app.state.welcome.source == "lhm-lib"
 
 
+def test_build_app_auto_constructs_lhm_lib_adapter_at_most_once(monkeypatch):
+    # BULGU-39: build_app(source="auto") must resolve the LhmLibAdapter once,
+    # not once for the availability check and once for use.
+    constructions = {"count": 0}
+
+    class _CountingLhmLibAdapter:
+        def __init__(self, lib_dir=None):
+            constructions["count"] += 1
+
+        def fetch(self):
+            return None
+
+    monkeypatch.setattr(app_module, "LhmLibAdapter", _CountingLhmLibAdapter)
+    build_app(source="auto")
+    assert constructions["count"] <= 1, (
+        f"LhmLibAdapter constructed {constructions['count']} times; expected at most once"
+    )
+
+
 def test_build_app_simulate_uses_simulator():
     app = build_app(simulate=True)
     assert app.state.welcome.source == "simulator"
