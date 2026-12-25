@@ -159,14 +159,22 @@ def build_app(
     async def _authenticated(ws: WebSocket) -> bool:
         try:
             raw = await asyncio.wait_for(ws.receive_text(), timeout=app.state.auth_timeout)
-        except (asyncio.TimeoutError, WebSocketDisconnect):
+        except (asyncio.TimeoutError, WebSocketDisconnect, KeyError):
             return False
         try:
             payload = json.loads(raw)
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, RecursionError, TypeError):
             return False
-        return payload.get("type") == "auth" and hmac.compare_digest(
-            str(payload.get("token", "")), str(app.state.token)
+        if not isinstance(payload, dict) or payload.get("type") != "auth":
+            return False
+        supplied = payload.get("token")
+        if not isinstance(supplied, str):
+            return False
+        # Compare UTF-8 bytes (surrogatepass) so non-ASCII / Turkish tokens work;
+        # str compare_digest raises TypeError on non-ASCII.
+        return hmac.compare_digest(
+            supplied.encode("utf-8", "surrogatepass"),
+            str(app.state.token).encode("utf-8", "surrogatepass"),
         )
 
     @app.websocket("/ws")

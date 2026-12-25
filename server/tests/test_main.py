@@ -93,6 +93,55 @@ def test_ws_with_token_times_out_without_auth():
         assert excinfo.value.code == 1008
 
 
+def test_auth_accepts_unicode_token():
+    # BULGU-19: non-ASCII token (Turkish) must round-trip, not crash.
+    app = build_app(simulate=True, token="şifre123")
+    with TestClient(app) as client:
+        with client.websocket_connect("/ws") as ws:
+            ws.send_json({"type": "auth", "token": "şifre123"})
+            welcome = ws.receive_json()
+            assert welcome["type"] == "welcome"
+
+
+def test_auth_rejects_non_object_frames():
+    # BULGU-19: "[]" and binary frames must return False, never raise out of
+    # _authenticated.
+    app = build_app(simulate=True, token="sekret")
+    with TestClient(app) as client:
+        with pytest.raises(WebSocketDisconnect) as excinfo:
+            with client.websocket_connect("/ws") as ws:
+                ws.send_text("[]")
+                ws.receive_json()
+        assert excinfo.value.code == 1008
+
+    app = build_app(simulate=True, token="sekret")
+    with TestClient(app) as client:
+        with pytest.raises(WebSocketDisconnect) as excinfo:
+            with client.websocket_connect("/ws") as ws:
+                ws.send_bytes(b"\x89PNG\r\n\x1a\n")
+                ws.receive_json()
+        assert excinfo.value.code == 1008
+
+
+def test_auth_rejects_wrong_shapes():
+    # BULGU-19: missing "type" and non-str "token" must reject cleanly.
+    app = build_app(simulate=True, token="sekret")
+    with TestClient(app) as client:
+        with pytest.raises(WebSocketDisconnect) as excinfo:
+            with client.websocket_connect("/ws") as ws:
+                ws.send_json({"token": "sekret"})
+                ws.receive_json()
+        assert excinfo.value.code == 1008
+
+    app = build_app(simulate=True, token="sekret")
+    with TestClient(app) as client:
+        with pytest.raises(WebSocketDisconnect) as excinfo:
+            with client.websocket_connect("/ws") as ws:
+                ws.send_json({"type": "auth", "token": 123})
+                ws.receive_json()
+        assert excinfo.value.code == 1008
+
+
 def test_rate_limit_counts_before_auth_and_refunds_on_success():
     # BULGU-12: attempts are counted before auth and refunded on success.
     from app import _MAX_CONNS_PER_MIN, _conn_attempts, _refund_attempt, _reserve_attempt
