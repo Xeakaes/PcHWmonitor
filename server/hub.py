@@ -14,6 +14,7 @@ class Hub:
         self._send_timeout = send_timeout
         self._clients: set[WebSocket] = set()
         self._sending: set[WebSocket] = set()
+        self._closing: set[asyncio.Task] = set()
         self._last_error_at = 0.0
 
     def register(self, ws: WebSocket) -> None:
@@ -30,11 +31,18 @@ class Hub:
     async def tick_forever(self) -> None:
         while True:
             started = time.monotonic()
-            await self._broadcast_current()
+            try:
+                await self._broadcast_current()
+            except Exception:
+                # CancelledError is a BaseException; shutdown is unaffected.
+                logger.exception("broadcast tick failed; continuing")
             elapsed = time.monotonic() - started
             await asyncio.sleep(max(0.05, self._interval - elapsed))
 
     async def _broadcast_current(self) -> None:
+        # BULGU-34: do not sample the data source when there are no clients.
+        if not self._clients:
+            return
         message = await asyncio.to_thread(self._sample)
         if not message.available and time.monotonic() - self._last_error_at < 5.0:
             return
@@ -65,13 +73,22 @@ class Hub:
             return True
         except asyncio.TimeoutError:
             logger.warning("slow client timed out, disconnecting")
-            try:
-                await ws.close(code=1008, reason="slow client")
-            except Exception:
-                pass
+            # Close may block on the same stalled socket; do not await it in the tick.
+            task = asyncio.create_task(self._close_quietly(ws))
+            self._closing.add(task)
+            task.add_done_callback(self._closing.discard)
             return False
         except Exception as exc:
             logger.debug("send failed, dropping client: %s", exc)
             return False
         finally:
             self._sending.discard(ws)
+
+    async def _close_quietly(self, ws: WebSocket) -> None:
+        """Close a timed-out client without blocking the broadcast tick."""
+        try:
+            await asyncio.wait_for(
+                ws.close(code=1008, reason="slow client"), timeout=self._send_timeout
+            )
+        except Exception:
+            pass
