@@ -2,12 +2,14 @@ package com.Obscrum.pchwmonitor.data.network
 
 import com.Obscrum.pchwmonitor.data.AppError
 import com.Obscrum.pchwmonitor.domain.model.WsMessage
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -46,104 +48,118 @@ class WebSocketClient(
     private val _trustedClient: OkHttpClient? = if (trustedCertHash != null) buildTrustedClient(trustedCertHash) else null
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    private val closedEvents = Channel<Unit>(Channel.CONFLATED)
     private var job: Job? = null
-    private var ws: WebSocket? = null
-    private var closed = false
-    private var pendingToken: String? = null
 
-    override fun connect(url: String, token: String?) {
-        if (job?.isActive == true) return
-        pendingToken = token
-        closed = false
-        job = scope.launch { connectLoop(url) }
+    /**
+     * One session per connect attempt. A socket's callbacks only affect the
+     * reconnect loop while its session is `current`; a stale callback from a
+     * replaced socket sees `current !== session` and cannot clobber the new
+     * loop's state or leak its socket (BULGU-08).
+     */
+    private class Session(val token: String?) {
+        val ended = CompletableDeferred<Unit>()
+        @Volatile var opened = false
     }
 
-    override fun disconnect() {
-        closed = true
+    @Volatile private var current: Session? = null
+    // Guard for connect()/disconnect(): @Synchronized is unavailable in the
+    // bundled kotlinx.coroutines version; a plain monitor gives the same mutual
+    // exclusion so a lost job reference cannot keep opening sockets.
+    private val lock = Any()
+
+    override fun connect(url: String, token: String?) = synchronized(lock) {
+        if (job?.isActive == true) return@synchronized
+        job = scope.launch { connectLoop(url, token) }
+    }
+
+    override fun disconnect() = synchronized(lock) {
+        current = null
         job?.cancel()
         job = null
-        ws?.close(1000, "user disconnect")
-        ws = null
         _connectionState.value = ConnectionState.DISCONNECTED
     }
 
-    private suspend fun connectLoop(url: String) {
+    private suspend fun connectLoop(url: String, token: String?) {
         var backoffMs = 1000L
-        while (!closed) {
-            while (closedEvents.tryReceive().isSuccess) { /* discard */ }
+        while (currentCoroutineContext().isActive) {
+            val session = Session(token)
+            current = session
             _connectionState.value = ConnectionState.CONNECTING
-            val socket = tryOpen(url)
-            if (socket == null) {
-                delay(backoffMs)
-                backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
-                continue
+            val socket = tryOpen(url, session)
+            if (socket != null) {
+                try {
+                    session.ended.await()
+                } finally {
+                    // disconnect() cancels the job; make sure the socket never leaks ownerless.
+                    if (!socket.close(1000, "client closing")) socket.cancel()
+                }
             }
-            ws = socket
-            backoffMs = 1000L
-            closedEvents.receive()
-            ws = null
-            while (closedEvents.tryReceive().isSuccess) {
-                // drain
-            }
-            // Apply backoff after any disconnection to avoid tight retry loops
-            // (e.g. auth failure → connect → fail → connect → fail …)
+            if (session.opened) backoffMs = 1000L
             delay(backoffMs)
             backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
         }
     }
 
-    private fun tryOpen(url: String): WebSocket? {
+    private fun tryOpen(url: String, session: Session): WebSocket? {
         return try {
             val client = _trustedClient ?: okHttp
             val request = Request.Builder().url(url).build()
-            client.newWebSocket(request, listener())
+            client.newWebSocket(request, listener(session))
         } catch (e: Exception) {
             _messages.tryEmit(WsMessage.ParseFailure(url, e.message ?: "connect failed", error = AppError.ConnectFailed))
             null
         }
     }
 
-    private fun listener() = object : WebSocketListener() {
+    private fun listener(session: Session) = object : WebSocketListener() {
+        private val active get() = current === session
+
         override fun onOpen(webSocket: WebSocket, response: Response) {
+            if (!active) return
             _connectionState.value = ConnectionState.CONNECTED
-            pendingToken?.takeIf { it.isNotBlank() }?.let { token ->
+            session.opened = true
+            session.token?.takeIf { it.isNotBlank() }?.let { token ->
                 val escaped = token.replace("\\", "\\\\").replace("\"", "\\\"")
                 webSocket.send("""{"type":"auth","token":"$escaped"}""")
             }
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
+            if (!active) return
             _messages.tryEmit(parser.parse(text))
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            val peerCert = response?.handshake?.peerCertificates?.firstOrNull()
-            when (t) {
-                is SSLPeerUnverifiedException -> {
-                    if (peerCert != null) {
-                        val hash = computeSpkiPin(peerCert)
-                        _messages.tryEmit(WsMessage.CertUntrusted(hash, null))
+            if (active) {
+                val peerCert = response?.handshake?.peerCertificates?.firstOrNull()
+                when (t) {
+                    is SSLPeerUnverifiedException -> {
+                        if (peerCert != null) {
+                            val hash = computeSpkiPin(peerCert)
+                            _messages.tryEmit(WsMessage.CertUntrusted(hash, null))
+                        }
+                    }
+                    is SSLHandshakeException -> {
+                        if (peerCert != null) {
+                            val hash = computeSpkiPin(peerCert)
+                            _messages.tryEmit(WsMessage.CertUntrusted(hash, null))
+                        }
                     }
                 }
-                is SSLHandshakeException -> {
-                    if (peerCert != null) {
-                        val hash = computeSpkiPin(peerCert)
-                        _messages.tryEmit(WsMessage.CertUntrusted(hash, null))
-                    }
-                }
+                _messages.tryEmit(WsMessage.ParseFailure("socket", t.message ?: "socket failure", error = AppError.SocketFailure))
+                _connectionState.value = ConnectionState.DISCONNECTED
             }
-            _messages.tryEmit(WsMessage.ParseFailure("socket", t.message ?: "socket failure", error = AppError.SocketFailure))
-            _connectionState.value = ConnectionState.DISCONNECTED
-            closedEvents.trySend(Unit)
+            session.ended.complete(Unit)
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-            if (code == 1008) {
-                _messages.tryEmit(WsMessage.ParseFailure("auth", "Token required — check server console for token", error = AppError.TokenRequired))
+            if (active) {
+                if (code == 1008) {
+                    _messages.tryEmit(WsMessage.ParseFailure("auth", "Token required — check server console for token", error = AppError.TokenRequired))
+                }
+                _connectionState.value = ConnectionState.DISCONNECTED
             }
-            _connectionState.value = ConnectionState.DISCONNECTED
-            closedEvents.trySend(Unit)
+            session.ended.complete(Unit)
         }
     }
 
