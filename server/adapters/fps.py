@@ -90,7 +90,7 @@ class PresentMonFps:
         for raw in self._proc.stdout:
             line = raw.lstrip("\ufeff").strip()
             if header is None:
-                if "msBetweenPresents" in line:
+                if "msbetweenpresents" in line.lower():
                     header = line.split(",")
                 continue
             parsed = parse_csv_line(header, line)

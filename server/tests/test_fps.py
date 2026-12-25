@@ -35,6 +35,34 @@ def test_parses_presentmon_2x_header():
     assert parse_csv_line(header, "game.exe,42,Hardware: Independent Flip,6.94") == ("game.exe", 6.94)
 
 
+def test_read_detects_2x_header_case_insensitively():
+    # Drives the live reader path (_read) end-to-end with a 2.x header
+    # ("MsBetweenPresents", capital M). The exact-case check in _read must
+    # miss it, so parse_csv_line never runs and nothing is captured.
+    header = "Application,ProcessID,PresentMode,MsBetweenPresents"
+    lines = [
+        header + "\n",
+        "game.exe,42,Hardware: Independent Flip,6.94\n",
+    ]
+    adapter = PresentMonFps("presentmon.exe")
+    live = _LiveStdout(lines)
+    adapter._proc = _FakeProc(live)
+    reader = threading.Thread(target=adapter._read, daemon=True)
+    reader.start()
+    deadline = time.monotonic() + 2.0
+    captured = None
+    while time.monotonic() < deadline:
+        if adapter._entries:
+            captured = adapter._entries[-1]
+            break
+        time.sleep(0.005)
+    live._done = True
+    reader.join(timeout=2.0)
+    assert captured is not None, "2.x header was not detected; parse_csv_line never ran"
+    assert captured[0] == "game.exe"
+    assert captured[2] == 6.94
+
+
 def test_compute_fps_returns_none_for_few_entries():
     assert compute_fps([("game.exe", time.monotonic(), 16.7)], time.monotonic()) is None
 
