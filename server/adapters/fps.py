@@ -11,8 +11,9 @@ from schema import FpsInfo
 
 def parse_csv_line(header: list[str], line: str) -> tuple[str, float] | None:
     try:
-        idx_app = header.index("Application")
-        idx_ms = header.index("msBetweenPresents")
+        lowered = [h.lower() for h in header]
+        idx_app = lowered.index("application")
+        idx_ms = lowered.index("msbetweenpresents")
     except ValueError:
         return None
     parts = next(csv.reader(io.StringIO(line)))

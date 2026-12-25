@@ -30,6 +30,11 @@ def test_parse_csv_line_missing_column_returns_none():
     assert parse_csv_line(header.split(","), "game.exe,1234,Flip") is None
 
 
+def test_parses_presentmon_2x_header():
+    header = "Application,ProcessID,PresentMode,MsBetweenPresents".split(",")
+    assert parse_csv_line(header, "game.exe,42,Hardware: Independent Flip,6.94") == ("game.exe", 6.94)
+
+
 def test_compute_fps_returns_none_for_few_entries():
     assert compute_fps([("game.exe", time.monotonic(), 16.7)], time.monotonic()) is None
 
