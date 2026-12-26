@@ -176,16 +176,21 @@ class WebSocketClientTest {
 
         c.connect("ws://127.0.0.1:9/", null)
         waitUntil(condition = { fake.opened.size >= 1 })
-        fake.sockets[0].open() // handshake completes -> CONNECTED
+        val socket = fake.sockets[0]
+        socket.open() // handshake completes -> CONNECTED
 
         val rejection = awaitMessage(
             client = c,
             timeoutMs = 2000,
             predicate = { it is WsMessage.ParseFailure && it.error == AppError.TokenRequired },
-            emit = { fake.sockets[0].serverCloses(1008, "token required") },
+            emit = { socket.serverClosing(1008, "token required") },
         )
 
         assertNotNull("1008 close must emit TokenRequired", rejection)
+        assertTrue(
+            "onClosing must answer close(1000)",
+            socket.closeCalls.contains(Pair(1000, null as String?)),
+        )
         assertEquals(
             "state must end DISCONNECTED",
             ConnectionState.DISCONNECTED,
@@ -278,12 +283,25 @@ class WebSocketClientTest {
         override fun queueSize(): Long = 0
         override fun send(text: String): Boolean = true
         override fun send(bytes: ByteString): Boolean = true
-        override fun close(code: Int, reason: String?): Boolean = true
+        // Records every close() the client answers with, so tests can assert the
+        // onClosing -> close(1000) response happened even though connectLoop's
+        // finally block later calls close(1000, "client closing") on the same
+        // socket (which would overwrite a single lastClose slot).
+        val closeCalls = mutableListOf<Pair<Int, String?>>()
+        override fun close(code: Int, reason: String?): Boolean {
+            closeCalls += code to reason
+            return true
+        }
         override fun cancel() {
         }
 
         fun open() = listener.onOpen(this, dummyResponse())
-        // Simulate the server initiating a close handshake (onClosing then onClosed).
+        // Simulate the server initiating a close handshake: onClosing only
+        // (onClosed is skipped so the onClosing -> close(1000) path is what
+        // runs). Driving onClosing alone fails on base code, which has no
+        // onClosing override.
+        fun serverClosing(code: Int, reason: String) = listener.onClosing(this, code, reason)
+        // Simulate the full server close handshake (onClosing then onClosed).
         fun serverCloses(code: Int, reason: String) {
             listener.onClosing(this, code, reason)
             listener.onClosed(this, code, reason)
