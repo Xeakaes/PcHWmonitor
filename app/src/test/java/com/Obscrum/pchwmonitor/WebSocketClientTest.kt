@@ -1,7 +1,9 @@
 package com.Obscrum.pchwmonitor
 
+import com.Obscrum.pchwmonitor.data.AppError
 import com.Obscrum.pchwmonitor.data.network.ConnectionState
 import com.Obscrum.pchwmonitor.data.network.WebSocketClient
+import com.Obscrum.pchwmonitor.domain.model.WsMessage
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
@@ -9,9 +11,16 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.BufferedReader
@@ -155,6 +164,92 @@ class WebSocketClientTest {
         )
     }
 
+    /**
+     * BULGU-09 (a): server closes with 1008 (token rejected) -> TokenRequired
+     * within ~1s, state ends DISCONNECTED.
+     */
+    @Test
+    fun `server close 1008 emits TokenRequired and ends DISCONNECTED`() {
+        val fake = FakeOkHttpClient()
+        val c = WebSocketClient(okHttp = fake)
+        client = c
+
+        c.connect("ws://127.0.0.1:9/", null)
+        waitUntil(condition = { fake.opened.size >= 1 })
+        fake.sockets[0].open() // handshake completes -> CONNECTED
+
+        val rejection = awaitMessage(
+            client = c,
+            timeoutMs = 2000,
+            predicate = { it is WsMessage.ParseFailure && it.error == AppError.TokenRequired },
+            emit = { fake.sockets[0].serverCloses(1008, "token required") },
+        )
+
+        assertNotNull("1008 close must emit TokenRequired", rejection)
+        assertEquals(
+            "state must end DISCONNECTED",
+            ConnectionState.DISCONNECTED,
+            c.connectionState.value,
+        )
+    }
+
+    /**
+     * BULGU-09 (b): every attempt completes the handshake (so pre-fix resets
+     * backoff to 1s on every open) but no data ever flows, so post-fix backoff
+     * grows monotonically, capped at 30s.
+     */
+    @Test
+    fun `backoff grows across failed attempts instead of resetting`() {
+        val fake = FakeOkHttpClient()
+        val c = WebSocketClient(okHttp = fake)
+        client = c
+        c.connect("ws://127.0.0.1:9/", null)
+
+        // Handshake completes each time, but the server closes without sending
+        // data, so session.opened never becomes true and backoff must keep
+        // growing instead of resetting to 1s on every open.
+        repeat(3) { i ->
+            waitUntil(condition = { fake.opened.size >= i + 1 }, timeoutMs = 10000)
+            fake.sockets[i].open()
+            fake.sockets[i].serverCloses(1000, "going away")
+        }
+        waitUntil(condition = { fake.opened.size >= 4 }, timeoutMs = 15000)
+        c.disconnect()
+
+        val intervals = (1 until fake.openedAt.size).map { fake.openedAt[it] - fake.openedAt[it - 1] }
+        assertTrue("expected at least 3 intervals, got ${intervals.size}", intervals.size >= 3)
+        assertTrue("backoff must grow monotonically: $intervals",
+            intervals.zipWithNext { a, b -> a < b }.all { it })
+        assertTrue("every interval must stay within the 30s cap: $intervals",
+            intervals.all { it in 1L..30_000L })
+        assertTrue("first interval must be ~1s: $intervals", intervals[0] in 500L..3000L)
+    }
+
+    /**
+     * Subscribes to `client.messages`, then runs `emit` (a fake close/failure)
+     * while subscribed so the synchronous `tryEmit` cannot be missed, and
+     * returns the first message matching `predicate` within `timeoutMs`.
+     */
+    private fun awaitMessage(
+        client: WebSocketClient,
+        timeoutMs: Long = 2000,
+        predicate: (WsMessage) -> Boolean,
+        emit: () -> Unit,
+    ): WsMessage? {
+        var result: WsMessage? = null
+        var subscribed = false
+        runBlocking {
+            val job = launch {
+                subscribed = true
+                result = client.messages.first { predicate(it) }
+            }
+            withTimeoutOrNull(timeoutMs) { while (!subscribed && isActive) delay(10) }
+            emit()
+            withTimeoutOrNull(timeoutMs) { job.join() }
+        }
+        return result
+    }
+
     private fun waitUntil(condition: () -> Boolean, timeoutMs: Long = 5000) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline && !condition()) {
@@ -165,10 +260,13 @@ class WebSocketClientTest {
 
     private class FakeOkHttpClient : OkHttpClient() {
         val opened = mutableListOf<Pair<Request, WebSocketListener>>()
+        // Wall-clock moment each connect attempt started, to observe backoff.
+        val openedAt = mutableListOf<Long>()
         val sockets = mutableListOf<FakeWebSocket>()
 
         override fun newWebSocket(request: Request, listener: WebSocketListener): WebSocket {
             opened.add(request to listener)
+            openedAt.add(System.currentTimeMillis())
             val socket = FakeWebSocket(listener)
             sockets.add(socket)
             return socket
@@ -185,6 +283,11 @@ class WebSocketClientTest {
         }
 
         fun open() = listener.onOpen(this, dummyResponse())
+        // Simulate the server initiating a close handshake (onClosing then onClosed).
+        fun serverCloses(code: Int, reason: String) {
+            listener.onClosing(this, code, reason)
+            listener.onClosed(this, code, reason)
+        }
         fun fail(t: Throwable) = listener.onFailure(this, t, dummyResponse())
 
         private fun dummyResponse(): Response = Response.Builder()

@@ -117,7 +117,6 @@ class WebSocketClient(
         override fun onOpen(webSocket: WebSocket, response: Response) {
             if (!active) return
             _connectionState.value = ConnectionState.CONNECTED
-            session.opened = true
             session.token?.takeIf { it.isNotBlank() }?.let { token ->
                 val escaped = token.replace("\\", "\\\\").replace("\"", "\\\"")
                 webSocket.send("""{"type":"auth","token":"$escaped"}""")
@@ -126,6 +125,7 @@ class WebSocketClient(
 
         override fun onMessage(webSocket: WebSocket, text: String) {
             if (!active) return
+            session.opened = true // data actually flowing: only this resets backoff
             _messages.tryEmit(parser.parse(text))
         }
 
@@ -152,8 +152,26 @@ class WebSocketClient(
             session.ended.complete(Unit)
         }
 
-        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
             if (active) {
+                webSocket.close(1000, null) // complete the close handshake so onClosed follows
+                finish(code)
+            }
+        }
+
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+            finish(code)
+        }
+
+        /**
+         * Terminal close handling for one session. `onClosing` and `onClosed`
+         * both route here, so side effects run exactly once: on 1008 the client
+         * learns `TokenRequired`; any close ends in `DISCONNECTED`. Idempotent
+         * — a stale or late callback finds `ended` already completed.
+         */
+        private fun finish(code: Int) {
+            if (!active) return
+            if (!session.ended.isCompleted) {
                 if (code == 1008) {
                     _messages.tryEmit(WsMessage.ParseFailure("auth", "Token required — check server console for token", error = AppError.TokenRequired))
                 }
