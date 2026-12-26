@@ -58,8 +58,8 @@ class MigrationTest {
             db.close()
         }
 
-        // Run MIGRATION_1_2 + MIGRATION_2_3 (1 -> 3) and validate the resulting schema.
-        val migrated = helper.runMigrationsAndValidate("migration-test", 1, true, HistoryDb.MIGRATION_1_2, HistoryDb.MIGRATION_2_3)
+        // Run MIGRATION_1_2 + MIGRATION_2_3 (1 -> 3) and validate the resulting v3 schema.
+        val migrated = helper.runMigrationsAndValidate("migration-test", 3, true, HistoryDb.MIGRATION_1_2, HistoryDb.MIGRATION_2_3)
         try {
             val cursor = migrated.query("SELECT timestamp, cpuTempC FROM history_samples WHERE timestamp = 1000")
             try {
