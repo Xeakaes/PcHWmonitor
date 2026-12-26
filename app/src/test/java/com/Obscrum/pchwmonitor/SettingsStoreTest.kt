@@ -389,6 +389,41 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun grantPlaintextConsent_writesOnlyTargetRow() = runTest {
+        val handle = store(tmpDir())
+        handle.store.addServer(ServerConfig(id = "a", name = "A", ip = "10.0.0.1", port = 9000, token = "tok"))
+        handle.store.addServer(ServerConfig(id = "b", name = "B", ip = "10.0.0.2", port = 9001, token = "tok"))
+        handle.store.grantPlaintextConsent("a")
+        val s = handle.store.settings.first()
+        assertTrue(s.servers.first { it.id == "a" }.plaintextConsent)
+        assertFalse(s.servers.first { it.id == "b" }.plaintextConsent)
+        handle.close()
+    }
+
+    @Test
+    fun grantPlaintextConsent_forA_doesNotSatisfyB() = runTest {
+        val handle = store(tmpDir())
+        handle.store.addServer(ServerConfig(id = "a", name = "A", ip = "10.0.0.1", port = 9000, token = "tok"))
+        handle.store.addServer(ServerConfig(id = "b", name = "B", ip = "10.0.0.2", port = 9001, token = "tok"))
+        handle.store.grantPlaintextConsent("a")
+        val s = handle.store.settings.first()
+        assertTrue(s.servers.first { it.id == "a" }.plaintextConsent)
+        assertFalse(s.servers.first { it.id == "b" }.plaintextConsent)
+        handle.close()
+    }
+
+    @Test
+    fun removeServer_removesConsentWithIt() = runTest {
+        val handle = store(tmpDir())
+        handle.store.addServer(ServerConfig(id = "a", name = "A", ip = "10.0.0.1", port = 9000, token = "tok"))
+        handle.store.grantPlaintextConsent("a")
+        handle.store.removeServer("a")
+        val s = handle.store.settings.first()
+        assertTrue(s.servers.isEmpty()) // whole row removed → its consent drops with it
+        handle.close()
+    }
+
+    @Test
     fun noLegacyKeys_doesNotWriteBack() = runTest {
         val handle = store(tmpDir())
         handle.store.settings.first()

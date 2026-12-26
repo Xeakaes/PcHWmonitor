@@ -175,7 +175,7 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
             connectedConfigs.remove(id)
         }
         plan.connect.forEach { (id, cfg) ->
-            if (requiresPlaintextConsent(cfg, settings.value.plaintextConsent)) {
+            if (requiresPlaintextConsent(cfg)) {
                 _pendingPlaintextConsent.value = PendingPlaintextConsent(id, cfg)
                 return@forEach
             }
@@ -305,7 +305,7 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
         val pending = _pendingPlaintextConsent.value ?: return
         _pendingPlaintextConsent.value = null
         viewModelScope.launch {
-            settingsStore.setPlaintextConsent(true)
+            settingsStore.grantPlaintextConsent(pending.serverId)
             ensureController(pending.serverId, pending.cfg).connect(
                 pending.cfg.ip, pending.cfg.port, pending.cfg.token, pending.cfg.useTls, pending.cfg.hostname,
             )

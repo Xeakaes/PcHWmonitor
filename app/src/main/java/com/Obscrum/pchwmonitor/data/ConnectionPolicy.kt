@@ -79,8 +79,12 @@ fun planOnStop(current: Map<String, ServerConfig>, backgroundAll: Boolean): Conn
  * so the settings flow collector drives `_activeServerId` via `repairActive`. */
 fun resolveActiveServerId(_currentInMemory: String?, key: ConnectionKey): String? = key.activeServerId
 
-fun requiresPlaintextConsent(cfg: ServerConfig, consentGranted: Boolean): Boolean =
-    !cfg.useTls && cfg.token != null && !consentGranted
+/** Whether `cfg` needs a fresh plaintext consent before it may connect.
+ * Consent is stored per-server row (ServerConfig.plaintextConsent), so a grant for one
+ * server never satisfies another. Consent gates whether connect is ALLOWED, not connection
+ * params, so it deliberately stays out of `connSignature` (no grant → reconnect churn). */
+fun requiresPlaintextConsent(cfg: ServerConfig): Boolean =
+    !cfg.useTls && cfg.token != null && !cfg.plaintextConsent
 
 fun isInsecureConnection(state: ConnectionState, cfg: ServerConfig?): Boolean =
     state == ConnectionState.CONNECTED && cfg?.useTls == false

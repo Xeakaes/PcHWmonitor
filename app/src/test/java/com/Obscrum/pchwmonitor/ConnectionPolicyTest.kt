@@ -35,6 +35,7 @@ class ConnectionPolicyTest {
         hostname: String? = null,
         useTls: Boolean = false,
         trustedCertHash: String? = null,
+        plaintextConsent: Boolean = false,
         name: String = "name-$id",
     ) = ServerConfig(
         id = id,
@@ -45,6 +46,7 @@ class ConnectionPolicyTest {
         trustedCertHash = trustedCertHash,
         useTls = useTls,
         hostname = hostname,
+        plaintextConsent = plaintextConsent,
     )
 
     private fun applyPlan(current: Map<String, ServerConfig>, plan: ConnectionPlan): Map<String, ServerConfig> {
@@ -268,13 +270,23 @@ class ConnectionPolicyTest {
 
     @Test
     fun requiresPlaintextConsent_onlyForPlaintextWithToken() {
-        val plain = ServerConfig(id = "a", name = "", ip = "1.2.3.4", port = 8765, token = "t") // useTls=false
+        val plain = ServerConfig(id = "a", name = "", ip = "1.2.3.4", port = 8765, token = "t") // useTls=false, plaintextConsent=false
         val tls = plain.copy(useTls = true)
         val noToken = plain.copy(token = null)
-        assertTrue(requiresPlaintextConsent(plain, consentGranted = false))
-        assertFalse(requiresPlaintextConsent(plain, consentGranted = true))
-        assertFalse(requiresPlaintextConsent(tls, consentGranted = false))
-        assertFalse(requiresPlaintextConsent(noToken, consentGranted = false))
+        val consented = plain.copy(plaintextConsent = true)
+        assertTrue(requiresPlaintextConsent(plain))
+        assertFalse(requiresPlaintextConsent(consented))
+        assertFalse(requiresPlaintextConsent(tls))
+        assertFalse(requiresPlaintextConsent(noToken))
+    }
+
+    @Test
+    fun requiresPlaintextConsent_isPerServer_consentGrantedForA_notForB() {
+        // Consent lives on the server row: granting it for A must not satisfy B.
+        val a = cfg("a", plaintextConsent = true)
+        val b = cfg("b", plaintextConsent = false)
+        assertFalse(requiresPlaintextConsent(a))
+        assertTrue(requiresPlaintextConsent(b))
     }
 
     @Test

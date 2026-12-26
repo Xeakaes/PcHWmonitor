@@ -12,4 +12,5 @@ data class ServerConfig(
     val trustedCertHash: String? = null,
     val useTls: Boolean = false,
     val hostname: String? = null,
+    val plaintextConsent: Boolean = false,
 )

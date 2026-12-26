@@ -259,6 +259,16 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         }
     }
 
+    /** Grants plaintext consent for a single server row. Consent lives on the row, so
+     * removing the server (removeServer) drops the consent with it. */
+    suspend fun grantPlaintextConsent(id: String) {
+        dataStore.edit { prefs ->
+            val current = decodeServers(prefs)
+            val updated = current.map { if (it.id == id) it.copy(plaintextConsent = true) else it }
+            prefs[keyServersJson] = json.encodeToString(updated)
+        }
+    }
+
     suspend fun updateServerConnection(
         id: String,
         name: String,
