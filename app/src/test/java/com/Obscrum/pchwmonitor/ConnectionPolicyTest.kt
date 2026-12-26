@@ -1,6 +1,7 @@
 package com.Obscrum.pchwmonitor
 
 import com.Obscrum.pchwmonitor.data.AppSettings
+import com.Obscrum.pchwmonitor.data.ConnectionKey
 import com.Obscrum.pchwmonitor.data.ConnectionPlan
 import com.Obscrum.pchwmonitor.data.ServerConfig
 import com.Obscrum.pchwmonitor.data.network.ConnectionState
@@ -8,6 +9,7 @@ import com.Obscrum.pchwmonitor.data.ThemeMode
 import com.Obscrum.pchwmonitor.data.isInsecureConnection
 import com.Obscrum.pchwmonitor.data.planConnections
 import com.Obscrum.pchwmonitor.data.planOnStop
+import com.Obscrum.pchwmonitor.data.resolveActiveServerId
 import com.Obscrum.pchwmonitor.data.requiresPlaintextConsent
 import com.Obscrum.pchwmonitor.data.toConnectionKey
 import com.Obscrum.pchwmonitor.ui.dashboard.DashboardLayout
@@ -228,6 +230,34 @@ class ConnectionPolicyTest {
         assertEquals(emptyMap<String, ServerConfig>(), on.connect)
         assertEquals(emptySet<String>(), on.disconnect)
         assertEquals(emptySet<String>(), on.dispose)
+    }
+
+    @Test
+    fun planOnStop_snapshotsKeys_isNotAffectedByLaterMapMutation() {
+        val a = cfg("a")
+        val b = cfg("b")
+        val current = mutableMapOf("a" to a, "b" to b)
+
+        val plan = planOnStop(current = current, backgroundAll = false)
+
+        // Mutating the input map after the call must not change the returned plan (CME regression).
+        current["c"] = cfg("c")
+        current.remove("a")
+
+        assertEquals(emptyMap<String, ServerConfig>(), plan.connect)
+        assertEquals(setOf("a", "b"), plan.disconnect)
+        assertEquals(emptySet<String>(), plan.dispose)
+    }
+
+    @Test
+    fun resolveActiveServerId_trustsSettings_overStaleInMemoryId() {
+        val key = ConnectionKey(
+            servers = listOf(cfg("a"), cfg("b")),
+            activeServerId = "b",
+            backgroundConnectAll = false,
+        )
+        // Stale in-memory id "a" must not win; persisted settings say "b".
+        assertEquals("b", resolveActiveServerId(_currentInMemory = "a", key = key))
     }
 
     @Test

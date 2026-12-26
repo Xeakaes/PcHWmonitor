@@ -67,8 +67,16 @@ fun planOnStop(current: Map<String, ServerConfig>, backgroundAll: Boolean): Conn
     if (backgroundAll) {
         ConnectionPlan(connect = emptyMap(), disconnect = emptySet(), dispose = emptySet())
     } else {
-        ConnectionPlan(connect = emptyMap(), disconnect = current.keys, dispose = emptySet())
+        // Snapshot the keys: the returned plan must not change if `current` is mutated later
+        // (a live `current.keys` view caused a ConcurrentModificationException in applyPlan).
+        ConnectionPlan(connect = emptyMap(), disconnect = current.keys.toSet(), dispose = emptySet())
     }
+
+/** Resolves the active server id for a settings snapshot. `key.activeServerId` (persisted
+ * settings) is the single source of truth; a stale in-memory id is never preferred just because
+ * its server is still listed. `currentInMemory` is the VM's cached id and is deliberately ignored,
+ * so the settings flow collector drives `_activeServerId` via `repairActive`. */
+fun resolveActiveServerId(_currentInMemory: String?, key: ConnectionKey): String? = key.activeServerId
 
 fun requiresPlaintextConsent(cfg: ServerConfig, consentGranted: Boolean): Boolean =
     !cfg.useTls && cfg.token != null && !consentGranted

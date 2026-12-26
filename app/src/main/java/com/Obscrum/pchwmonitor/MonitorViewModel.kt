@@ -21,6 +21,7 @@ import com.Obscrum.pchwmonitor.data.SettingsStore
 import com.Obscrum.pchwmonitor.data.ThemeMode
 import com.Obscrum.pchwmonitor.data.planConnections
 import com.Obscrum.pchwmonitor.data.planOnStop
+import com.Obscrum.pchwmonitor.data.resolveActiveServerId
 import com.Obscrum.pchwmonitor.data.toConnectionKey
 import com.Obscrum.pchwmonitor.data.local.HistoryDb
 import com.Obscrum.pchwmonitor.data.local.HistoryRepository
@@ -193,17 +194,10 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
         }
 
     private fun repairActive(key: ConnectionKey) {
-        val active = _activeServerId.value
-        if (active == null || key.servers.none { it.id == active }) {
-            val resolved = key.activeServerId ?: key.servers.firstOrNull()?.id
-            _activeServerId.value = resolved
-            if (resolved == null) {
-                _activeStatus.value = null
-                _activeConnection.value = null
-                _lastError.value = null
-            }
-        }
-        val activeId = _activeServerId.value
+        // key.activeServerId (persisted settings) is the single source of truth; a stale
+        // _activeServerId is never preferred just because its server is still listed.
+        val activeId = resolveActiveServerId(_activeServerId.value, key)
+        _activeServerId.value = activeId
         val serverName = key.servers.find { it.id == activeId }?.name
         MonitorNotificationService.updateServerName(serverName)
         collectFromActiveController()
@@ -246,11 +240,10 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun setActiveServer(id: String) {
-        _activeServerId.value = id
+        // Settings write only: the settings flow collector reconciles via repairActive(), which
+        // trusts key.activeServerId as the single source of truth and switches the active
+        // controller / UI.
         viewModelScope.launch { settingsStore.setActiveServerId(id) }
-        val serverName = settings.value.servers.find { it.id == id }?.name
-        MonitorNotificationService.updateServerName(serverName)
-        collectFromActiveController()
     }
 
     fun addServer(server: ServerConfig) {
@@ -266,11 +259,12 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
     fun connectViaQr(payload: QrPayload.Result) {
         when (val match = matchServer(settings.value.servers, payload)) {
             is QrMatch.Existing -> {
-                // Persist the QR token and activate the server so a re-scan of a known server
+                // Persist the QR token and mark the server active so a re-scan of a known server
                 // (same ip:port, new token) updates the stored credential instead of being discarded.
                 // A token change alters connSignature, so planConnections disconnects/reconnects
-                // the active link with it; setActiveServer switches the VM-side active server
-                // immediately instead of waiting for the settings collector to reconcile.
+                // the active link with it. Both writes go to SettingsStore; the settings collector
+                // then reconciles via repairActive(), which trusts key.activeServerId as the single
+                // source of truth and switches the active controller / UI.
                 viewModelScope.launch { persistQrReconnect(settingsStore, match.serverId, payload.token) }
                 setActiveServer(match.serverId)
             }
