@@ -11,7 +11,7 @@ from typing import Callable
 
 from app import _run_forever, build_app
 from control import NotSupportedError, send_command, start_control_server
-from tray import _run_with_tray
+from tray import _run_with_tray, try_run_tray
 from tunnel import TunnelManager, default_config_dir
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -219,17 +219,32 @@ def main() -> None:
     control_factory = _build_control_factory(config_dir, status, stop, tunnel_action)
 
     try:
-        if getattr(sys, "frozen", False) and not args.simulate:
-            _run_with_tray(
-                app,
-                args.port,
-                ssl_cert=ssl_cert,
-                ssl_key=ssl_key,
-                tunnel_manager=manager,
-                stop_event=stop_event,
-                control_factory=control_factory,
-            )
-        else:
+        use_tray = getattr(sys, "frozen", False) and not args.simulate
+        tray_error = None
+        if use_tray:
+            if not try_run_tray():
+                tray_error = "no tray backend available"
+            else:
+                try:
+                    _run_with_tray(
+                        app,
+                        args.port,
+                        ssl_cert=ssl_cert,
+                        ssl_key=ssl_key,
+                        tunnel_manager=manager,
+                        stop_event=stop_event,
+                        control_factory=control_factory,
+                    )
+                except Exception as exc:
+                    # Tray backend present but blew up at runtime (e.g. no
+                    # display server): fall back to headless instead of
+                    # crashing the frozen executable.
+                    tray_error = exc
+        if tray_error is not None:
+            logger.warning("tray unavailable (%s); running headless", tray_error)
+            use_tray = False
+
+        if not use_tray:
             scheme = "wss" if ssl_cert else "ws"
             print(f"\n{'='*50}")
             print(f"  ACCESS TOKEN: {token}")

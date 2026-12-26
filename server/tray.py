@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import sys
 import threading
 import time
 from pathlib import Path
@@ -10,6 +11,54 @@ from app import _run_forever
 from tunnel import TunnelManager, TunnelState
 
 logger = logging.getLogger("pchw.tray")
+
+
+def _tray_backends_available() -> bool:
+    """True if pystray (+ its Linux AppIndicator/Gtk backend via gi) and
+    tkinter can be imported. Never raises."""
+    try:
+        import pystray  # noqa: F401
+    except Exception:
+        return False
+    if sys.platform.startswith("linux"):
+        # pystray's Linux backend needs Gtk / AppIndicator via gi; without it
+        # Icon.run() would blow up on a headless box.
+        try:
+            import gi  # noqa: F401
+        except Exception:
+            return False
+    try:
+        import tkinter  # noqa: F401  # QR / tunnel-picker dialogs
+    except Exception:
+        return False
+    return True
+
+
+def try_run_tray() -> bool:
+    """Probe whether a GUI tray can run on this machine.
+
+    cli.py uses this to decide tray vs. headless on headless boxes where
+    pystray/AppIndicator/tkinter may be missing. Never raises; returns False
+    when any part of the stack is unavailable.
+    """
+    try:
+        return _tray_backends_available()
+    except Exception:
+        return False
+
+
+def _font(family: str, size: int):
+    """Named font with graceful fallback to the toolkit default; never raises.
+
+    Windows font names (Segoe UI, Consolas) are absent on Linux, so fall back
+    instead of crashing the tray dialog.
+    """
+    try:
+        from tkinter import font as _tkfont
+        _tkfont.Font(family=family, size=size)
+        return (family, size)
+    except Exception:
+        return None
 
 
 def _tray_image():
@@ -104,7 +153,7 @@ def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel:
             icon.notify("Tunnel already running.", "PC HW Monitor")
             return
         if not tunnel.has_cloudflared():
-            icon.notify("cloudflared.exe not found.\nPlace it next to PcHwMonitor.exe.", "PC HW Monitor")
+            icon.notify("cloudflared not found (looked next to the executable and in server/vendor).\nPlace it next to PcHwMonitor.exe.", "PC HW Monitor")
             return
         tunnel.start_quick(port, tls=tls)
 
@@ -113,7 +162,7 @@ def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel:
             icon.notify("Tunnel already running.", "PC HW Monitor")
             return
         if not tunnel.has_cloudflared():
-            icon.notify("cloudflared.exe not found.\nPlace it next to PcHwMonitor.exe or in vendor/.", "PC HW Monitor")
+            icon.notify("cloudflared not found (looked next to the executable and in server/vendor).\nPlace it next to PcHwMonitor.exe or in vendor/.", "PC HW Monitor")
             return
         # Check if authenticated
         if not _is_cloudflared_authenticated():
@@ -171,8 +220,8 @@ def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel:
         dialog.title("Cloudflare Tunnel")
         dialog.geometry("350x200")
         dialog.resizable(False, False)
-        tk.Label(dialog, text="Select a tunnel to run:", font=("Segoe UI", 10)).pack(padx=10, pady=(10, 5))
-        listbox = tk.Listbox(dialog, font=("Consolas", 10))
+        tk.Label(dialog, text="Select a tunnel to run:", font=_font("Segoe UI", 10)).pack(padx=10, pady=(10, 5))
+        listbox = tk.Listbox(dialog, font=_font("Consolas", 10))
         for c in choices:
             listbox.insert(tk.END, c)
         listbox.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
@@ -225,7 +274,7 @@ def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel:
 
     def _cloudflare_login(icon, item):
         if not tunnel.has_cloudflared():
-            icon.notify("cloudflared.exe not found.", "PC HW Monitor")
+            icon.notify("cloudflared not found (looked next to the executable and in server/vendor).", "PC HW Monitor")
             return
         icon.notify("Opening Cloudflare login page...\nAuthenticate in your browser.", "PC HW Monitor")
         def _run_login():
