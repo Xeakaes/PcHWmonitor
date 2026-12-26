@@ -70,7 +70,7 @@ strong { color: var(--on-dark); font-weight: 500; }
 
   <h2>2. Data stored on your device</h2>
   <ul>
-    <li><strong>Connection settings</strong> — server addresses, ports, access tokens and server names you enter are stored locally on your phone (encrypted Android storage / local database). They are never sent anywhere except to the server you configured.</li>
+    <li><strong>Connection settings</strong> — server addresses, ports, access tokens and server names you enter are stored locally on your phone in plaintext app-private DataStore (not encrypted; excluded from Android cloud backup and device-to-device transfer). They are never sent anywhere except to the server you configured.</li>
     <li><strong>Hardware history</strong> — the last hour of received hardware metrics is kept in a local database on your phone and is deleted automatically as it ages out.</li>
     <li><strong>Theme &amp; layout settings</strong> — palettes, card layout and similar preferences are stored locally.</li>
   </ul>

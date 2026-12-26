@@ -5,9 +5,14 @@
         <exclude domain="file" path="databases/"/>
         <!-- Settings hold the server auth token; do not back it up. -->
         <exclude domain="file" path="settings.preferences_pb"/>
+        <!-- DataStore (auth token, server list) and Room DB must not leave the device. -->
+        <exclude domain="database" path="."/>
+        <exclude domain="file" path="datastore/"/>
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="databases/"/>
         <exclude domain="file" path="settings.preferences_pb"/>
+        <exclude domain="database" path="."/>
+        <exclude domain="file" path="datastore/"/>
     </device-transfer>
 </data-extraction-rules>

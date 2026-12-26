@@ -120,7 +120,15 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
     }
 
     private fun MutablePreferences.mirrorLegacy(active: ServerConfig?) {
-        if (active == null) return
+        if (active == null) {
+            // Last server deleted: clear the mirrored legacy keys so the auth token
+            // and server address don't linger in DataStore (and thus in backups).
+            remove(keyIp)
+            remove(keyPort)
+            remove(keyAuthToken)
+            remove(keyHostname)
+            return
+        }
         this[keyIp] = active.ip
         this[keyPort] = active.port
         val token = active.token

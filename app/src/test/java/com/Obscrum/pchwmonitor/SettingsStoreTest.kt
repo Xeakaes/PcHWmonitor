@@ -358,7 +358,30 @@ class SettingsStoreTest {
         val s = handle.store.settings.first()
         assertTrue(s.servers.isEmpty())
         assertNull(s.activeServerId)
-        assertEquals("10.0.0.1", s.serverIp)
+        // legacy mirror cleared with the last server → falls back to defaults
+        assertEquals("192.168.1.100", s.serverIp)
+        assertEquals(8765, s.serverPort)
+        assertNull(s.authToken)
+        handle.close()
+    }
+
+    @Test
+    fun removeServer_lastServer_clearsLegacyMirrorKeys() = runTest {
+        val handle = store(tmpDir())
+        // seed stale legacy keys as if an old version left them behind
+        handle.dataStore.edit {
+            it[stringPreferencesKey("server_ip")] = "10.0.0.1"
+            it[intPreferencesKey("server_port")] = 9000
+            it[stringPreferencesKey("auth_token")] = "legacytok"
+            it[stringPreferencesKey("hostname")] = "legacy.host"
+        }
+        handle.store.addServer(ServerConfig(id = "a", name = "A", ip = "10.0.0.1", port = 9000, token = "tok"))
+        handle.store.removeServer("a")
+        val prefs = handle.dataStore.data.first()
+        assertNull(prefs[stringPreferencesKey("auth_token")])
+        assertNull(prefs[stringPreferencesKey("server_ip")])
+        assertNull(prefs[intPreferencesKey("server_port")])
+        assertNull(prefs[stringPreferencesKey("hostname")])
         handle.close()
     }
 
