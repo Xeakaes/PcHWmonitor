@@ -16,6 +16,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -60,7 +62,10 @@ fun HistoryScreen(
     var samples by remember { mutableStateOf(listOf<HistorySample>()) }
 
     LaunchedEffect(metric) {
-        samples = loadSamples(System.currentTimeMillis() - 3_600_000L)
+        while (isActive) {
+            samples = loadSamples(System.currentTimeMillis() - 3_600_000L)
+            delay(5_000L) // same interval as the record loop (MonitorController.kt:21)
+        }
     }
 
     Column(modifier = modifier.fillMaxSize().padding(12.dp)) {
