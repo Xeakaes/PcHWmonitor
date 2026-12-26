@@ -286,6 +286,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         port: Int,
         token: String?,
         hostname: String?,
+        useTls: Boolean,
     ): Result<Unit> = runCatching {
         dataStore.edit { prefs ->
             val current = decodeServersForUpdate(prefs)
@@ -306,7 +307,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
                     port = port,
                     token = token,
                     hostname = hostname?.takeIf { h -> h.isNotBlank() },
-                    useTls = if (hostname.isNullOrBlank()) it.useTls else true,
+                    useTls = useTls,
                 ) else it
             }
             prefs[keyServersJson] = json.encodeToString(updated)

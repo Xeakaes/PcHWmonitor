@@ -222,7 +222,7 @@ class SettingsStoreTest {
         handle.store.addServer(a)
         handle.store.addServer(b)
 
-        val result = handle.store.updateServerConnection("a", "A2", "10.0.0.9", 7777, "newtok", null)
+        val result = handle.store.updateServerConnection("a", "A2", "10.0.0.9", 7777, "newtok", null, false)
         assertTrue(result.isSuccess)
 
         var s = handle.store.settings.first()
@@ -285,20 +285,27 @@ class SettingsStoreTest {
     }
 
     @Test
-    fun updateServerConnection_hostnameSetsUseTls_andClearLeavesIt() = runTest {
+    fun updateServerConnection_writesPassedUseTls_andResetsWhenCleared() = runTest {
         val handle = store(tmpDir())
         handle.store.addServer(ServerConfig(id = "a", name = "A", ip = "10.0.0.1", port = 9000, useTls = false))
+
+        // Hostname + TLS requested → both stored.
         assertTrue(
-            handle.store.updateServerConnection("a", "A", "10.0.0.1", 9000, null, "x.trycloudflare.com").isSuccess
+            handle.store.updateServerConnection(
+                "a", "A", "10.0.0.1", 9000, null, "x.trycloudflare.com", true,
+            ).isSuccess,
         )
         var s = handle.store.settings.first()
         assertEquals("x.trycloudflare.com", s.servers.single().hostname)
         assertTrue(s.servers.single().useTls)
 
-        assertTrue(handle.store.updateServerConnection("a", "A", "10.0.0.1", 9000, null, "").isSuccess)
+        // Clearing the hostname with TLS off resets useTls: no wss:// to a plaintext server.
+        assertTrue(
+            handle.store.updateServerConnection("a", "A", "10.0.0.1", 9000, null, null, false).isSuccess,
+        )
         s = handle.store.settings.first()
         assertNull(s.servers.single().hostname)
-        assertTrue(s.servers.single().useTls)
+        assertFalse(s.servers.single().useTls)
         handle.close()
     }
 

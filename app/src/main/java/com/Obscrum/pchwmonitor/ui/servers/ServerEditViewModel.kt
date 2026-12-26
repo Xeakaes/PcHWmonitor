@@ -5,8 +5,10 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.Obscrum.pchwmonitor.data.AppSettings
 import com.Obscrum.pchwmonitor.data.FieldIssue
+import com.Obscrum.pchwmonitor.data.IssueCode
 import com.Obscrum.pchwmonitor.data.IssueSeverity
 import com.Obscrum.pchwmonitor.data.ServerConfig
+import com.Obscrum.pchwmonitor.data.ServerField
 import com.Obscrum.pchwmonitor.data.ServerValidator
 import com.Obscrum.pchwmonitor.data.SettingsStore
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,6 +28,7 @@ class ServerEditViewModel(
     val port = MutableStateFlow("")
     val token = MutableStateFlow("")
     val hostname = MutableStateFlow("")
+    val useTls = MutableStateFlow(false)
 
     private val _issues = MutableStateFlow<List<FieldIssue>>(emptyList())
     val issues: StateFlow<List<FieldIssue>> = _issues.asStateFlow()
@@ -58,6 +61,7 @@ class ServerEditViewModel(
             port.value = row.port.toString()
             token.value = row.token.orEmpty()
             hostname.value = row.hostname.orEmpty()
+            useTls.value = row.useTls
         }
     }
 
@@ -69,12 +73,21 @@ class ServerEditViewModel(
             val effectiveName = name.value.trim().ifBlank { defaultName }
             val trimmedIp = ip.value.trim()
             val trimmedToken = token.value.trim()
-            val trimmedHostname = hostname.value.trim()
+            val cleanHostname = ServerValidator.normalizeHostname(hostname.value)
+            if (cleanHostname == null) {
+                _issues.value = listOf(
+                    FieldIssue(ServerField.IP, IssueCode.INVALID_HOSTNAME, IssueSeverity.ERROR),
+                )
+                return false
+            }
+            val storedHostname = cleanHostname.ifBlank { null }
+            // A plaintext server needs a hostname; TLS with no hostname (IP-only) is valid.
+            val tls = useTls.value || cleanHostname.isNotEmpty()
             val validated = ServerValidator.validate(
                 ip = trimmedIp,
                 port = portNumber,
                 name = effectiveName,
-                hostname = trimmedHostname,
+                hostname = storedHostname,
                 existingNames = store.settings.first().servers
                     .filter { it.id != serverId }
                     .map { it.name },
@@ -90,8 +103,8 @@ class ServerEditViewModel(
                         ip = trimmedIp,
                         port = portNumberOrBlocked,
                         token = trimmedToken.ifBlank { null },
-                        hostname = trimmedHostname.ifBlank { null },
-                        useTls = trimmedHostname.isNotBlank(),
+                        hostname = storedHostname,
+                        useTls = tls,
                     ),
                 )
             } else {
@@ -101,7 +114,8 @@ class ServerEditViewModel(
                     ip = trimmedIp,
                     port = portNumberOrBlocked,
                     token = trimmedToken.ifBlank { null },
-                    hostname = trimmedHostname.ifBlank { null },
+                    hostname = storedHostname,
+                    useTls = tls,
                 )
             }
             if (result.isSuccess) name.value = effectiveName

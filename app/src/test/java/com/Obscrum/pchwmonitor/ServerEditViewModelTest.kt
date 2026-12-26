@@ -22,6 +22,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -203,5 +204,50 @@ class ServerEditViewModelTest {
         vm.port.value = "not-a-port"
         assertFalse(vm.save())
         assertFalse(vm.isSaving.value)
+    }
+
+    @Test
+    fun clearingHostname_whenTlsImplied_resetsUseTls_false() = runTest {
+        val handle = store(tmpDir())
+        handle.store.addServer(
+            ServerConfig(
+                id = "a",
+                name = "A",
+                ip = "10.0.0.1",
+                port = 9000,
+                hostname = "abc.trycloudflare.com",
+                useTls = true,
+            ),
+        )
+        val vm = ServerEditViewModel(handle.store, serverId = "a")
+        vm.useTls.first { it == true }
+        vm.hostname.first { it == "abc.trycloudflare.com" }
+
+        // User turns TLS off and clears the hostname: no wss:// to a plaintext server.
+        vm.useTls.value = false
+        vm.hostname.value = ""
+        assertTrue(vm.save())
+
+        val saved = handle.store.settings.first().servers.single { it.id == "a" }
+        assertNull(saved.hostname)
+        assertFalse(saved.useTls)
+        handle.close()
+    }
+
+    @Test
+    fun tlsOn_withoutHostname_savesIpOnlyTls() = runTest {
+        val handle = store(tmpDir())
+        val vm = ServerEditViewModel(handle.store, serverId = null)
+        vm.port.first { it == "8765" }
+        vm.name.value = "IP-only TLS"
+        vm.ip.value = "10.0.0.7"
+        vm.useTls.value = true
+
+        assertTrue(vm.save())
+
+        val saved = handle.store.settings.first().servers.single()
+        assertTrue(saved.useTls)
+        assertNull(saved.hostname)
+        handle.close()
     }
 }

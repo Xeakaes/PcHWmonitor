@@ -20,12 +20,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -55,6 +57,7 @@ fun ServerEditScreen(
     val port by viewModel.port.collectAsState()
     val token by viewModel.token.collectAsState()
     val hostname by viewModel.hostname.collectAsState()
+    val useTls by viewModel.useTls.collectAsState()
     val issues by viewModel.issues.collectAsState()
     val isSaving by viewModel.isSaving.collectAsState()
     val scope = rememberCoroutineScope()
@@ -153,6 +156,20 @@ fun ServerEditScreen(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Switch(
+                    checked = useTls,
+                    onCheckedChange = { viewModel.useTls.value = it },
+                )
+                Text(
+                    text = "Use TLS (wss://)",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
             Spacer(modifier = Modifier.height(16.dp))
             OutlinedButton(
                 onClick = {
@@ -235,6 +252,7 @@ private fun FieldIssueMessages(issues: List<FieldIssue>, field: ServerField) {
         val message = when (issue.code) {
             IssueCode.EMPTY_IP -> stringResource(R.string.err_empty_ip)
             IssueCode.INVALID_PORT -> stringResource(R.string.err_invalid_port)
+            IssueCode.INVALID_HOSTNAME -> "Hostname could not be parsed"
             IssueCode.DUPLICATE_NAME -> stringResource(R.string.err_duplicate_name)
         }
         Text(
