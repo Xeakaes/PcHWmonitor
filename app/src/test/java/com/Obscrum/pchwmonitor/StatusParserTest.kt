@@ -124,6 +124,15 @@ class StatusParserTest {
     }
 
     @Test
+    fun toleratesNullElementsInLoads() {
+        val raw = """{"type":"status","timestamp":1,"cpu":{"name":"C","loads":[null,5.0,null]}}"""
+        val msg = StatusParser.parse(raw)
+        assertTrue("must not drop the whole message for null loads", msg is WsMessage.Status)
+        val status = (msg as WsMessage.Status).status
+        assertEquals(listOf(5.0f), status.cpu?.loads)
+    }
+
+    @Test
     fun v13SectionsAbsentAreNull() {
         val raw = """{"type":"status","timestamp":1}"""
         val status = (StatusParser.parse(raw) as WsMessage.Status).status

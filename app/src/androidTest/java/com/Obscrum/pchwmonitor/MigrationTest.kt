@@ -44,4 +44,33 @@ class MigrationTest {
             db.close()
         }
     }
+
+    @Test
+    fun migrationV1toV3_preservesInsertedRow() {
+        // Schema v1: history_samples(timestamp PK, cpuTempC, ...). No migrations applied yet.
+        val db: androidx.sqlite.db.SupportSQLiteDatabase = helper.createDatabase("migration-test", 1)
+        try {
+            db.execSQL(
+                "INSERT INTO history_samples (timestamp, cpuTempC, cpuUsagePct, gpuTempC, gpuUsagePct, gpuHotspotC, ramUsagePct) " +
+                    "VALUES (1000, 55.0, 30.0, 60.0, 40.0, 75.0, 50.0)",
+            )
+        } finally {
+            db.close()
+        }
+
+        // Run MIGRATION_1_2 + MIGRATION_2_3 (1 -> 3) and validate the resulting schema.
+        val migrated = helper.runMigrationsAndValidate("migration-test", 1, true, HistoryDb.MIGRATION_1_2, HistoryDb.MIGRATION_2_3)
+        try {
+            val cursor = migrated.query("SELECT timestamp, cpuTempC FROM history_samples WHERE timestamp = 1000")
+            try {
+                assertTrue("row inserted under v1 must survive migration to v3", cursor.moveToFirst())
+                assertEquals(1000L, cursor.getLong(0))
+                assertEquals(55.0f, cursor.getFloat(1), 0.001f)
+            } finally {
+                cursor.close()
+            }
+        } finally {
+            migrated.close()
+        }
+    }
 }

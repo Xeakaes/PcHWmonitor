@@ -84,7 +84,7 @@ class LocaleParityTest {
         val SPEC_REGEX = Regex("%(\\d+\\$)?[-#+,0]*(\\d+)?(\\.\\d+)?[a-zA-Z%]")
 
         val EXPECTED_LOCALES = listOf(
-            "values-de", "values-es", "values-fr", "values-it", "values-ja",
+            "values-de", "values-el", "values-es", "values-fr", "values-it", "values-ja",
             "values-nl", "values-pl", "values-pt", "values-pt-rBR", "values-ru",
             "values-tr", "values-zh", "values-zh-rTW",
         )
