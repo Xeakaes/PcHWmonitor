@@ -5,11 +5,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import tunnel  # noqa: E402
+
 from tunnel import (  # noqa: E402
     TunnelConfig,
     TunnelInfo,
     TunnelManager,
     TunnelState,
+    _find_cloudflared,
     load_tunnel_config,
     named_tunnel_command,
     parse_tunnel_id,
@@ -1021,3 +1024,88 @@ def test_process_exit_with_zero_sets_error_state_and_allows_restart(tmp_path):
     assert mgr.start_quick(8765) is True
     mgr.stop()
     assert mgr.state is TunnelState.OFF
+
+
+def _make_exe(directory: Path, name: str, body: str = "import sys\nsys.exit(0)\n") -> Path:
+    p = directory / name
+    p.write_text("#!/usr/bin/env python3\n" + body, encoding="utf-8")
+    p.chmod(0o755)
+    return p
+
+
+def _make_nonexec(directory: Path, name: str) -> Path:
+    p = directory / name
+    p.write_text("not a binary\n", encoding="utf-8")
+    p.chmod(0o644)
+    return p
+
+
+def _point_finder_at(monkeypatch, base_dir: Path) -> None:
+    """Make the non-frozen finder treat base_dir as the server package dir."""
+    monkeypatch.setattr(tunnel, "__file__", str(base_dir / "tunnel.py"))
+
+
+def _empty_path(monkeypatch, tmp_path: Path) -> None:
+    empty = tmp_path / "empty-path"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+
+
+def test_finder_bundled_linux_amd64_is_found(tmp_path, monkeypatch):
+    (tmp_path / "vendor").mkdir()
+    exe = _make_exe(tmp_path, "cloudflared-linux-amd64")
+    _point_finder_at(monkeypatch, tmp_path)
+    _empty_path(monkeypatch, tmp_path)
+    assert _find_cloudflared() == exe
+
+
+def test_finder_path_only_binary_found_via_which(tmp_path, monkeypatch):
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    exe = _make_exe(bindir, "cloudflared")
+    _point_finder_at(monkeypatch, tmp_path)
+    monkeypatch.setenv("PATH", str(bindir))
+    assert _find_cloudflared() == exe
+
+
+def test_finder_returns_none_when_absent(tmp_path, monkeypatch):
+    _point_finder_at(monkeypatch, tmp_path)
+    _empty_path(monkeypatch, tmp_path)
+    assert _find_cloudflared() is None
+
+
+def test_finder_prefers_cloudflared_over_linux_amd64_same_dir(tmp_path, monkeypatch):
+    (tmp_path / "vendor").mkdir()
+    linux_amd64 = _make_exe(tmp_path, "cloudflared-linux-amd64")
+    generic = _make_exe(tmp_path, "cloudflared")
+    _point_finder_at(monkeypatch, tmp_path)
+    _empty_path(monkeypatch, tmp_path)
+    assert _find_cloudflared() == generic
+
+
+def test_finder_directory_order_takes_precedence(tmp_path, monkeypatch):
+    (tmp_path / "vendor").mkdir()
+    early = _make_exe(tmp_path, "cloudflared-linux-amd64")
+    late = _make_exe(tmp_path / "vendor", "cloudflared")
+    _point_finder_at(monkeypatch, tmp_path)
+    _empty_path(monkeypatch, tmp_path)
+    assert _find_cloudflared() == early
+
+
+def test_finder_rejects_nonexecutable_file(tmp_path, monkeypatch):
+    (tmp_path / "vendor").mkdir()
+    _make_nonexec(tmp_path, "cloudflared-linux-amd64")
+    exe = _make_exe(tmp_path / "vendor", "cloudflared")
+    _point_finder_at(monkeypatch, tmp_path)
+    _empty_path(monkeypatch, tmp_path)
+    assert _find_cloudflared() == exe
+
+
+def test_finder_bundled_takes_precedence_over_path(tmp_path, monkeypatch):
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    path_exe = _make_exe(bindir, "cloudflared")
+    bundled = _make_exe(tmp_path, "cloudflared-linux-amd64")
+    _point_finder_at(monkeypatch, tmp_path)
+    monkeypatch.setenv("PATH", str(bindir))
+    assert _find_cloudflared() == bundled

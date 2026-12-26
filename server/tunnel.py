@@ -2,6 +2,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -13,30 +14,46 @@ from typing import Callable
 logger = logging.getLogger("pchw.tunnel")
 
 
+_CLOUDFLARED_NAMES = ("cloudflared.exe", "cloudflared", "cloudflared-linux-amd64")
+
+
+def _is_executable(path: Path) -> bool:
+    """A cloudflared candidate must exist and be runnable.
+
+    On POSIX the executable bit decides; on Windows existence is enough
+    (a .exe is launched by extension). `shutil.which` already enforces this
+    for the PATH fallback, so this guards the bundled candidates.
+    """
+    if not path.exists():
+        return False
+    if sys.platform == "win32":
+        return True
+    return os.access(path, os.X_OK)
+
+
 def _find_cloudflared():
-    """Find cloudflared.exe - check multiple locations."""
-    candidates = []
+    """Find cloudflared - check bundled locations, then PATH.
+
+    Candidate order: each bundled directory position (MEIPASS/base and
+    parent/vendor variants, frozen or not) is tried with the names above in
+    order, so Windows keeps finding cloudflared.exe first. A missing
+    non-executable file is skipped. As a last resort, shutil.which("cloudflared")
+    resolves a PATH binary (POSIX executable-bit aware).
+    """
     if getattr(sys, "frozen", False):
         base = Path(sys.executable).parent
         meipass = Path(sys._MEIPASS)
-        candidates = [
-            meipass / "cloudflared.exe",
-            meipass / "vendor" / "cloudflared.exe",
-            base / "cloudflared.exe",
-            base / "vendor" / "cloudflared.exe",
-        ]
+        dirs = [meipass, meipass / "vendor", base, base / "vendor"]
     else:
         base = Path(__file__).resolve().parent
-        candidates = [
-            base / "cloudflared.exe",
-            base / "vendor" / "cloudflared.exe",
-            base.parent / "cloudflared.exe",
-            base.parent / "vendor" / "cloudflared.exe",
-        ]
-    for c in candidates:
-        if c.exists():
-            return c
-    return None
+        dirs = [base, base / "vendor", base.parent, base.parent / "vendor"]
+    for directory in dirs:
+        for name in _CLOUDFLARED_NAMES:
+            c = directory / name
+            if _is_executable(c):
+                return c
+    which = shutil.which("cloudflared")
+    return Path(which) if which is not None else None
 
 
 def find_cloudflared() -> Path | None:
