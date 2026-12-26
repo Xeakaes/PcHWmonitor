@@ -269,8 +269,10 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
                 // Persist the QR token and activate the server so a re-scan of a known server
                 // (same ip:port, new token) updates the stored credential instead of being discarded.
                 // A token change alters connSignature, so planConnections disconnects/reconnects
-                // the active link with it. VM-side activation stays with Task 7/12 ownership.
+                // the active link with it; setActiveServer switches the VM-side active server
+                // immediately instead of waiting for the settings collector to reconcile.
                 viewModelScope.launch { persistQrReconnect(settingsStore, match.serverId, payload.token) }
+                setActiveServer(match.serverId)
             }
             is QrMatch.New -> addServer(match.config)
         }
