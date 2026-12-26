@@ -118,6 +118,23 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
 
     val discovery = DiscoveryService(viewModelScope, app)
 
+    // Kept in a field so onCleared() can remove it from ProcessLifecycleOwner (BULGU-35).
+    private val lifecycleHandler = BackgroundConnectionHandler(
+        onForeground = {
+            applyPlan(
+                planConnections(
+                    servers = settings.value.servers,
+                    activeId = _activeServerId.value,
+                    backgroundAll = settings.value.backgroundConnectAll,
+                    current = connectedConfigs,
+                ),
+            )
+        },
+        onBackground = {
+            applyPlan(planOnStop(connectedConfigs, settings.value.backgroundConnectAll))
+        },
+    )
+
     init {
         viewModelScope.launch {
             settings.map { it.toConnectionKey() }.distinctUntilChanged().collect { key ->
@@ -145,23 +162,7 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
                 }
             }
         }
-        ProcessLifecycleOwner.get().lifecycle.addObserver(
-            BackgroundConnectionHandler(
-                onForeground = {
-                    applyPlan(
-                        planConnections(
-                            servers = settings.value.servers,
-                            activeId = _activeServerId.value,
-                            backgroundAll = settings.value.backgroundConnectAll,
-                            current = connectedConfigs,
-                        ),
-                    )
-                },
-                onBackground = {
-                    applyPlan(planOnStop(connectedConfigs, settings.value.backgroundConnectAll))
-                },
-            ),
-        )
+        ProcessLifecycleOwner.get().lifecycle.addObserver(lifecycleHandler)
     }
 
     private fun applyPlan(plan: ConnectionPlan) {
@@ -397,6 +398,14 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
             val bitmap = CustomBackgroundManager.loadBitmap(context)
             _customBackgroundBitmap.value = bitmap
         }
+    }
+
+    override fun onCleared() {
+        ProcessLifecycleOwner.get().lifecycle.removeObserver(lifecycleHandler)
+        _controllers.values.forEach { it.dispose() }
+        _controllers.clear()
+        controllerPins.clear()
+        connectedConfigs.clear()
     }
 }
 
