@@ -28,9 +28,13 @@ def test_build_app_http_source_uses_http_adapter():
     assert app.state.welcome.source == "librehardwaremonitor"
 
 
-def test_build_app_auto_falls_back_to_http_without_dll():
+def test_build_app_auto_on_posix_selects_linux_source(monkeypatch):
+    # On POSIX, auto resolves to the native Linux source and never touches LHM/clr
+    # (Focus #5). The win32 auto path (lib -> http) is pinned by
+    # test_auto_on_windows_still_prefers_lhm_lib.
+    monkeypatch.setattr(sys, "platform", "linux")
     app = build_app(source="auto")
-    assert app.state.welcome.source in ("lhm-lib", "librehardwaremonitor")
+    assert app.state.welcome.source == "linux"
 
 
 def test_build_app_lib_source_requests_dll():
@@ -55,6 +59,55 @@ def test_build_app_auto_constructs_lhm_lib_adapter_at_most_once(monkeypatch):
     assert constructions["count"] <= 1, (
         f"LhmLibAdapter constructed {constructions['count']} times; expected at most once"
     )
+
+
+def test_auto_on_posix_selects_linux_source(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "linux")
+    app = build_app(source="auto")
+    assert app.state.welcome.source == "linux"
+
+
+def test_auto_on_windows_still_prefers_lhm_lib(monkeypatch):
+    # Focus #1: win32 auto still resolves lib -> http exactly as before.
+    monkeypatch.setattr(sys, "platform", "win32")
+    constructions = {"count": 0}
+
+    class _AvailableLhmLibAdapter:
+        def __init__(self, lib_dir=None):
+            constructions["count"] += 1
+
+        def fetch(self):
+            return None
+
+    monkeypatch.setattr(app_module, "LhmLibAdapter", _AvailableLhmLibAdapter)
+    app = build_app(source="auto")
+    assert app.state.welcome.source == "lhm-lib"
+    assert constructions["count"] == 1
+
+
+def test_source_linux_forced_on_any_platform(monkeypatch):
+    # --source linux is an explicit choice and works even on win32.
+    monkeypatch.setattr(sys, "platform", "win32")
+    app = build_app(source="linux")
+    assert app.state.welcome.source == "linux"
+
+
+def test_auto_never_constructs_lhm_on_posix(monkeypatch):
+    # Focus #5: POSIX auto must never import/construct clr/LHM.
+    monkeypatch.setattr(sys, "platform", "linux")
+    constructions = {"count": 0}
+
+    class _CountingLhmLibAdapter:
+        def __init__(self, lib_dir=None):
+            constructions["count"] += 1
+
+        def fetch(self):
+            return None
+
+    monkeypatch.setattr(app_module, "LhmLibAdapter", _CountingLhmLibAdapter)
+    app = build_app(source="auto")
+    assert app.state.welcome.source == "linux"
+    assert constructions["count"] == 0
 
 
 def test_build_app_simulate_uses_simulator():

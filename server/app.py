@@ -15,6 +15,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from adapters.fps import PresentMonFps
 from adapters.lhm import LhmAdapter
 from adapters.lhm_lib import LhmLibAdapter
+from adapters.linux_source import LinuxSource
 from adapters.simulator import Simulator
 from adapters.system import SystemAdapter
 from discovery import start_broadcast, stop_broadcast
@@ -99,6 +100,10 @@ def build_app(
     else:
         chosen = source
         adapter = None
+        if chosen == "auto" and sys.platform != "win32":
+            # POSIX auto: native Linux source; never imports/constructs clr/LHM
+            # (Focus #5). The BULGU-39 single-init block below is win32-only now.
+            chosen = "linux"
         if chosen == "auto":
             # Resolve the adapter once: reuse it for the lib branch instead of
             # constructing LhmLibAdapter a second time (BULGU-39).
@@ -114,6 +119,9 @@ def build_app(
                 sample = _unavailable_sample
                 source_name = "lhm-lib"
                 logger.warning("lhm-lib init failed; reporting unavailable")
+        elif chosen == "linux":
+            sample = LinuxSource().fetch
+            source_name = "linux"
         else:
             adapter = LhmAdapter(lhm_url=lhm_url)
             sample = adapter.fetch

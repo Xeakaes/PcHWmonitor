@@ -55,7 +55,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="PC HW Monitor bridge server")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--simulate", action="store_true", help="generate fake data instead of reading hardware")
-    parser.add_argument("--source", choices=["auto", "http", "lib"], default="auto", help="data source: auto | http (LibreHardwareMonitor remote web server) | lib (embedded LibreHardwareMonitorLib)")
+    parser.add_argument("--source", choices=["auto", "http", "lib", "linux"], default="auto", help="data source: auto | http (LibreHardwareMonitor remote web server) | lib (embedded LibreHardwareMonitorLib) | linux (native sysfs/psutil source on POSIX)")
     parser.add_argument("--lhm-url", default="http://127.0.0.1:8085/data.json")
     parser.add_argument("--interval", type=int, default=1000, help="broadcast interval in ms")
     parser.add_argument("--fps-process", default=None, help="process name to measure FPS for (empty = auto)")
