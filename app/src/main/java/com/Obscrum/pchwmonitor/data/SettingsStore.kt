@@ -105,6 +105,14 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
             runCatching { json.decodeFromString<List<ServerConfig>>(raw) }.getOrElse { emptyList() }
         } ?: emptyList()
 
+    /** Strict decode for write paths: throws when `servers_json` is present but unreadable, so no
+     *  edit is ever based on an empty list (which would wipe the stored servers). Returns
+     *  `emptyList()` only when the key is absent — there is nothing corrupt to decode. */
+    private fun decodeServersForUpdate(prefs: Preferences): List<ServerConfig> =
+        prefs[keyServersJson]?.let { raw ->
+            runCatching { json.decodeFromString<List<ServerConfig>>(raw) }.getOrThrow()
+        } ?: emptyList()
+
     private fun resolveActive(prefs: Preferences, servers: List<ServerConfig>): ServerConfig? {
         val activeId = prefs[keyActiveServerId]?.takeIf { id -> servers.any { it.id == id } }
             ?: servers.firstOrNull()?.id
@@ -204,7 +212,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
 
     suspend fun addServer(server: ServerConfig): Result<Unit> = runCatching {
         dataStore.edit { prefs ->
-            val current = decodeServers(prefs)
+            val current = decodeServersForUpdate(prefs)
             val issues = ServerValidator.validate(
                 ip = server.ip,
                 port = server.port,
@@ -223,42 +231,51 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
     }.map { }
 
     suspend fun removeServer(id: String) {
-        dataStore.edit { prefs ->
-            val current = decodeServers(prefs)
-            val updated = current.filter { it.id != id }
-            prefs[keyServersJson] = json.encodeToString(updated)
-            if (prefs[keyActiveServerId] == id) {
-                val newActive = updated.firstOrNull()?.id
-                if (newActive != null) prefs[keyActiveServerId] = newActive
-                else prefs.remove(keyActiveServerId)
+        // Strict decode: an unreadable servers_json aborts the edit instead of wiping the list.
+        runCatching {
+            dataStore.edit { prefs ->
+                val current = decodeServersForUpdate(prefs)
+                val updated = current.filter { it.id != id }
+                prefs[keyServersJson] = json.encodeToString(updated)
+                if (prefs[keyActiveServerId] == id) {
+                    val newActive = updated.firstOrNull()?.id
+                    if (newActive != null) prefs[keyActiveServerId] = newActive
+                    else prefs.remove(keyActiveServerId)
+                }
+                prefs.mirrorLegacy(resolveActive(prefs, updated))
             }
-            prefs.mirrorLegacy(resolveActive(prefs, updated))
         }
     }
 
     suspend fun updateServerCertHash(id: String, certHash: String) {
-        dataStore.edit { prefs ->
-            val current = decodeServers(prefs)
-            val updated = current.map { if (it.id == id) it.copy(trustedCertHash = certHash, useTls = true) else it }
-            prefs[keyServersJson] = json.encodeToString(updated)
+        runCatching {
+            dataStore.edit { prefs ->
+                val current = decodeServersForUpdate(prefs)
+                val updated = current.map { if (it.id == id) it.copy(trustedCertHash = certHash, useTls = true) else it }
+                prefs[keyServersJson] = json.encodeToString(updated)
+            }
         }
     }
 
     suspend fun updateServerToken(id: String, token: String) {
-        dataStore.edit { prefs ->
-            val current = decodeServers(prefs)
-            val updated = current.map { if (it.id == id) it.copy(token = token) else it }
-            prefs[keyServersJson] = json.encodeToString(updated)
+        runCatching {
+            dataStore.edit { prefs ->
+                val current = decodeServersForUpdate(prefs)
+                val updated = current.map { if (it.id == id) it.copy(token = token) else it }
+                prefs[keyServersJson] = json.encodeToString(updated)
+            }
         }
     }
 
     /** Grants plaintext consent for a single server row. Consent lives on the row, so
      * removing the server (removeServer) drops the consent with it. */
     suspend fun grantPlaintextConsent(id: String) {
-        dataStore.edit { prefs ->
-            val current = decodeServers(prefs)
-            val updated = current.map { if (it.id == id) it.copy(plaintextConsent = true) else it }
-            prefs[keyServersJson] = json.encodeToString(updated)
+        runCatching {
+            dataStore.edit { prefs ->
+                val current = decodeServersForUpdate(prefs)
+                val updated = current.map { if (it.id == id) it.copy(plaintextConsent = true) else it }
+                prefs[keyServersJson] = json.encodeToString(updated)
+            }
         }
     }
 
@@ -271,7 +288,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         hostname: String?,
     ): Result<Unit> = runCatching {
         dataStore.edit { prefs ->
-            val current = decodeServers(prefs)
+            val current = decodeServersForUpdate(prefs)
             val issues = ServerValidator.validate(
                 ip = ip,
                 port = port,

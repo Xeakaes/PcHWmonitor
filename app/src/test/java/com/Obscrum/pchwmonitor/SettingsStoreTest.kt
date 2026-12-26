@@ -323,6 +323,27 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun corrupt_serversJson_addServer_abortsAndLeavesRawUnchanged() = runTest {
+        val handle = store(tmpDir())
+        val key = stringPreferencesKey("servers_json")
+        handle.dataStore.edit { it[key] = "{not-json" }
+        val result = handle.store.addServer(ServerConfig(id = "a", name = "A", ip = "10.0.0.1", port = 9000))
+        assertTrue(result.isFailure)
+        assertEquals("{not-json", handle.dataStore.data.first()[key])
+        handle.close()
+    }
+
+    @Test
+    fun corrupt_serversJson_removeServer_abortsAndLeavesRawUnchanged() = runTest {
+        val handle = store(tmpDir())
+        val key = stringPreferencesKey("servers_json")
+        handle.dataStore.edit { it[key] = "{not-json" }
+        handle.store.removeServer("any-id")
+        assertEquals("{not-json", handle.dataStore.data.first()[key])
+        handle.close()
+    }
+
+    @Test
     fun removeServer_lastServer_clearsActive() = runTest {
         val handle = store(tmpDir())
         handle.store.addServer(ServerConfig(id = "a", name = "A", ip = "10.0.0.1", port = 9000))
