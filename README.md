@@ -149,6 +149,53 @@ curl http://localhost:8765/health          # {"ok":true}
 .venv/bin/python -m pytest tests -v        # 78 server tests
 ```
 
+#### Linux server
+
+**Packaged binary:** download `PcHwMonitor` from [GitHub Releases](https://github.com/Xeakaes/PcHWmonitor/releases) — CI attaches `dist/PcHwMonitor` on every `v*` tag (the release asset is `PcHwMonitor`, not `PcHwMonitor-linux-x86_64`):
+
+```bash
+chmod +x PcHwMonitor
+./PcHwMonitor --port 8765
+```
+
+**From source:**
+
+```bash
+cd server
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python main.py
+```
+
+**First run.** The console prints an **access token** (also saved to `~/.config/pchwmonitor/token`):
+
+```
+--------------------------------------------------
+  ACCESS TOKEN: <token>
+  Enter this in the Android app's Access Key field
+--------------------------------------------------
+```
+
+On your phone, tap **Fill via QR** and scan the tray QR, or enter IP (e.g. `192.168.1.50`), port `8765` and the token, then **Connect**.
+
+**Tray / QR.** The frozen Linux build runs **headless by default**. The tray menu (**Show QR**, **Copy connection info**, **Info**) appears only when pystray + PyGObject (`gi`) + tkinter are installed *and* a desktop session is running (e.g. `python3-gi gir1.2-appindicator3 python3-tk` on Debian/Ubuntu). The packaged binary does not bundle `gi`/tkinter, so without them the server falls back to headless and the token shows in the console. Source runs stay headless by design.
+
+With the tray available, its menu shows the QR code. Without it, confirm the server with:
+
+```bash
+python main.py status   # source=linux port=8765 tunnel=off
+python main.py stop
+python main.py tunnel on|off   # quick tunnel (needs cloudflared)
+```
+
+Control subcommands are POSIX-only; on Windows they print "use the tray".
+
+**Sensors.** `--source auto` (default) on Linux uses the native `linux` source: CPU/RAM/disk/net from `psutil`, temperatures and fans from `/sys/class/hwmon`, and NVIDIA GPU via `nvidia-smi` when installed (optional). It never touches LibreHardwareMonitor. **FPS is Windows-only** (PresentMon); on Linux `fps` is `null`.
+
+**cloudflared.** A system `cloudflared` found on `PATH` (`shutil.which`) works, or place it next to the executable / in `server/vendor`. Tunnel flags: `--tunnel quick | --tunnel <name> --tunnel-hostname <host>`.
+
+**TLS.** `--ssl-cert auto` generates a self-signed certificate on Linux as well.
+
 #### Android Setup
 
 ```bash
@@ -422,6 +469,53 @@ curl http://localhost:8765/health          # {"ok":true}
 .venv/bin/python smoke_test.py             # welcome + 3 status mesajı doğrular
 .venv/bin/python -m pytest tests -v        # 78 sunucu testi
 ```
+
+#### Linux sunucu
+
+**Paketli ikili dosya:** [GitHub Releases](https://github.com/Xeakaes/PcHWmonitor/releases) sayfasından `PcHwMonitor`'ü indirin — CI her `v*` tag'inde `dist/PcHwMonitor`'yi ekler (yayın varlığı `PcHwMonitor`dır, `PcHwMonitor-linux-x86_64` değildir):
+
+```bash
+chmod +x PcHwMonitor
+./PcHwMonitor --port 8765
+```
+
+**Kaynaktan çalıştırma:**
+
+```bash
+cd server
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python main.py
+```
+
+**İlk çalıştırma.** Konsol bir **erişim anahtarı** yazdırır (ayrıca `~/.config/pchwmonitor/token` dosyasına kaydedilir):
+
+```
+--------------------------------------------------
+  ERIŞİM ANAHTARI: <token>
+  Bunu Android uygulamasının Erişim Anahtarı alanına girin
+--------------------------------------------------
+```
+
+Telefonda **QR ile doldur**'a dokunup tepsideki QR kodunu okutun, ya da IP (örn. `192.168.1.50`), port `8765` ve token'ı girip **Bağlan**'a basın.
+
+**Tepsi / QR.** Dondurulmuş Linux derlemesi varsayılan olarak **headless (arayüzsüz)** çalışır. Tepsi menüsü (**Show QR**, **Copy connection info**, **Info**) yalnızca pystray + PyGObject (`gi`) + tkinter kurulu *ve* bir masaüstü oturumu çalışıyorsa görünür (Debian/Ubuntu'da örn. `python3-gi gir1.2-appindicator3 python3-tk`). Paketli ikili dosya `gi`/tkinter'i paketlemez, bu yüzden yoksa sunucu headless moduna düşer ve token konsola yazdırılır. Kaynakla çalışma (`python main.py`) tasarım gereği headless kalır.
+
+Tepsi mevcut olduğunda menüsü QR kodu gösterir. Değilse sunucuyu şu şekilde doğrulayın:
+
+```bash
+python main.py status   # source=linux port=8765 tunnel=off
+python main.py stop
+python main.py tunnel on|off   # hızlı tunnel (cloudflared gerektirir)
+```
+
+Kontrol alt komutları yalnızca POSIX'te çalışır; Windows'da "use the tray" mesajı yazar.
+
+**Sensörler.** `--source auto` (varsayılan) Linux'ta yerel `linux` kaynağını kullanır: CPU/RAM/disk/ağ `psutil` ile, sıcaklık ve fanlar `/sys/class/hwmon`'dan, NVIDIA GPU ise kuruluysa `nvidia-smi` üzerinden (isteğe bağlı). LibreHardwareMonitor'a asla dokunmaz. **FPS yalnızca Windows'tadır** (PresentMon); Linux'ta `fps` değeri `null`'dır.
+
+**cloudflared.** Sistemde `PATH` üzerindeki `cloudflared` (`shutil.which`) çalışır, ya da ikili dosyanın yanına / `server/vendor` klasörüne koyun. Tunnel bayrakları: `--tunnel quick | --tunnel <name> --tunnel-hostname <host>`.
+
+**TLS.** `--ssl-cert auto` Linux'ta da kendinden imzalı bir sertifika oluşturur.
 
 #### Android Kurulumu
 
