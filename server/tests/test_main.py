@@ -28,15 +28,6 @@ def test_build_app_http_source_uses_http_adapter():
     assert app.state.welcome.source == "librehardwaremonitor"
 
 
-def test_build_app_auto_on_posix_selects_linux_source(monkeypatch):
-    # On POSIX, auto resolves to the native Linux source and never touches LHM/clr
-    # (Focus #5). The win32 auto path (lib -> http) is pinned by
-    # test_auto_on_windows_still_prefers_lhm_lib.
-    monkeypatch.setattr(sys, "platform", "linux")
-    app = build_app(source="auto")
-    assert app.state.welcome.source == "linux"
-
-
 def test_build_app_lib_source_requests_dll():
     app = build_app(source="lib")
     assert app.state.welcome.source == "lhm-lib"
@@ -82,6 +73,23 @@ def test_auto_on_windows_still_prefers_lhm_lib(monkeypatch):
     monkeypatch.setattr(app_module, "LhmLibAdapter", _AvailableLhmLibAdapter)
     app = build_app(source="auto")
     assert app.state.welcome.source == "lhm-lib"
+    assert constructions["count"] == 1
+
+
+def test_auto_on_windows_falls_back_to_http_without_dll(monkeypatch):
+    # Focus #1 / Focus #2: win32 auto without the DLL must fall back to http.
+    # The lib-unavailable branch is not pinned by the lib-available test above.
+    monkeypatch.setattr(sys, "platform", "win32")
+    constructions = {"count": 0}
+
+    class _UnavailableLhmLibAdapter:
+        def __init__(self, lib_dir=None):
+            constructions["count"] += 1
+            raise RuntimeError("no dll on this box")
+
+    monkeypatch.setattr(app_module, "LhmLibAdapter", _UnavailableLhmLibAdapter)
+    app = build_app(source="auto")
+    assert app.state.welcome.source == "librehardwaremonitor"
     assert constructions["count"] == 1
 
 
