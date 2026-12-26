@@ -5,10 +5,11 @@ import com.Obscrum.pchwmonitor.domain.model.SystemStatus
 class HistoryRepository(
     private val dao: HistoryDao,
     private val retentionMs: Long = 3_600_000L,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) : HistoryStore {
     override suspend fun record(status: SystemStatus, pcId: String) {
         if (!status.available) return
-        val now = status.timestamp
+        val now = clock()
         dao.insert(
             HistorySample(
                 timestamp = now,
@@ -21,7 +22,7 @@ class HistoryRepository(
                 ramUsagePct = status.ram?.usagePct,
             ),
         )
-        dao.pruneOlderThan(now - retentionMs)
+        dao.pruneOlderThan(now - retentionMs, pcId)
     }
 
     override suspend fun history(start: Long, pcId: String): List<HistorySample> = dao.getBetween(start, pcId)
