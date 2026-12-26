@@ -150,17 +150,26 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
             }
         }
         viewModelScope.launch {
-            settings.collect { s ->
-                // Load custom background if enabled
-                if (s.customBackgroundEnabled && s.customBackgroundUri != null) {
-                    loadCustomBackground()
+            settings.map { it.customBackgroundEnabled to it.customBackgroundUri }
+                .distinctUntilChanged()
+                .collect { (enabled, uri) ->
+                    // Only reload the background when the (enabled, uri) pair actually changes;
+                    // unrelated settings changes no longer trigger a decode.
+                    if (enabled && uri != null) {
+                        loadCustomBackground()
+                    }
                 }
-                if (s.backgroundConnectAll) {
-                    runCatching { MonitorNotificationService.start(app) }
-                } else {
-                    MonitorNotificationService.stop(app)
+        }
+        viewModelScope.launch {
+            settings.map { it.backgroundConnectAll }
+                .distinctUntilChanged()
+                .collect { enabled ->
+                    if (enabled) {
+                        runCatching { MonitorNotificationService.start(app) }
+                    } else {
+                        MonitorNotificationService.stop(app)
+                    }
                 }
-            }
         }
         ProcessLifecycleOwner.get().lifecycle.addObserver(lifecycleHandler)
     }
