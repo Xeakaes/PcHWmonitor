@@ -15,6 +15,8 @@ import com.Obscrum.pchwmonitor.data.AppError
 import com.Obscrum.pchwmonitor.data.clearedActiveUiState
 import com.Obscrum.pchwmonitor.data.ConnectionKey
 import com.Obscrum.pchwmonitor.data.ConnectionPlan
+import com.Obscrum.pchwmonitor.data.decideEnsureController
+import com.Obscrum.pchwmonitor.data.EnsureControllerDecision
 import com.Obscrum.pchwmonitor.data.isInsecureConnection
 import com.Obscrum.pchwmonitor.data.requiresPlaintextConsent
 import com.Obscrum.pchwmonitor.data.ServerConfig
@@ -22,7 +24,6 @@ import com.Obscrum.pchwmonitor.data.SettingsStore
 import com.Obscrum.pchwmonitor.data.ThemeMode
 import com.Obscrum.pchwmonitor.data.planConnections
 import com.Obscrum.pchwmonitor.data.planOnStop
-import com.Obscrum.pchwmonitor.data.pinChanged
 import com.Obscrum.pchwmonitor.data.resolveActiveServerId
 import com.Obscrum.pchwmonitor.data.toConnectionKey
 import com.Obscrum.pchwmonitor.data.local.HistoryDb
@@ -191,7 +192,12 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
     private fun ensureController(id: String, cfg: ServerConfig): MonitorController {
         // The cert pin is baked into the WebSocketClient at construction; a changed pin
         // requires a fresh controller (BULGU-33).
-        if (id in _controllers && pinChanged(controllerPins[id], cfg.trustedCertHash)) {
+        val decision = decideEnsureController(
+            controllerPresent = id in _controllers,
+            existingPin = controllerPins[id],
+            newPin = cfg.trustedCertHash,
+        )
+        if (decision is EnsureControllerDecision.Replace) {
             _controllers.remove(id)?.dispose()
             controllerPins.remove(id)
         }

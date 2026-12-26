@@ -12,6 +12,8 @@ import com.Obscrum.pchwmonitor.data.planOnStop
 import com.Obscrum.pchwmonitor.data.resolveActiveServerId
 import com.Obscrum.pchwmonitor.data.ActiveUiState
 import com.Obscrum.pchwmonitor.data.clearedActiveUiState
+import com.Obscrum.pchwmonitor.data.decideEnsureController
+import com.Obscrum.pchwmonitor.data.EnsureControllerDecision
 import com.Obscrum.pchwmonitor.data.pinChanged
 import com.Obscrum.pchwmonitor.data.requiresPlaintextConsent
 import com.Obscrum.pchwmonitor.data.toConnectionKey
@@ -306,5 +308,28 @@ class ConnectionPolicyTest {
         assertFalse(pinChanged("sha256/abc", "sha256/abc"))
         assertTrue(pinChanged("sha256/abc", null))
         assertTrue(pinChanged("sha256/abc", "sha256/def"))
+    }
+
+    @Test
+    fun decideEnsureController_noController_creates() {
+        // No live controller for the id: always create (record the new pin).
+        assertEquals(EnsureControllerDecision.Replace("sha256/abc"), decideEnsureController(false, null, "sha256/abc"))
+        assertEquals(EnsureControllerDecision.Replace(null), decideEnsureController(false, null, null))
+    }
+
+    @Test
+    fun decideEnsureController_controllerPresent_samePin_reuses() {
+        // Same pin: the existing controller is still valid; no disposal/recreation.
+        assertEquals(EnsureControllerDecision.ReuseExisting, decideEnsureController(true, "sha256/abc", "sha256/abc"))
+        assertEquals(EnsureControllerDecision.ReuseExisting, decideEnsureController(true, null, null))
+    }
+
+    @Test
+    fun decideEnsureController_controllerPresent_pinChanged_replaces() {
+        // Pin changed: the pin is baked into the WebSocketClient at construction, so the old
+        // controller must be disposed and a new one created (BULGU-33).
+        assertEquals(EnsureControllerDecision.Replace("sha256/def"), decideEnsureController(true, "sha256/abc", "sha256/def"))
+        assertEquals(EnsureControllerDecision.Replace(null), decideEnsureController(true, "sha256/abc", null))
+        assertEquals(EnsureControllerDecision.Replace("sha256/abc"), decideEnsureController(true, null, "sha256/abc"))
     }
 }

@@ -106,3 +106,25 @@ fun clearedActiveUiState(): ActiveUiState =
  * The pin is baked into the WebSocketClient at construction, so any pin change requires
  * a new controller; null-to-null is not a change (BULGU-33). */
 fun pinChanged(currentPin: String?, newPin: String?): Boolean = currentPin != newPin
+
+/**
+ * The decision `ensureController` must make for a controller, given the live-controller state
+ * (whether a controller already exists for `id` and its recorded pin) and the desired pin.
+ * The cert pin is baked into the WebSocketClient at construction, so any pin change forces
+ * disposal + recreation; a missing controller always forces creation (BULGU-33).
+ */
+sealed interface EnsureControllerDecision {
+    object ReuseExisting : EnsureControllerDecision
+    data class Replace(val pin: String?) : EnsureControllerDecision
+}
+
+fun decideEnsureController(
+    controllerPresent: Boolean,
+    existingPin: String?,
+    newPin: String?,
+): EnsureControllerDecision =
+    when {
+        !controllerPresent -> EnsureControllerDecision.Replace(newPin)
+        pinChanged(existingPin, newPin) -> EnsureControllerDecision.Replace(newPin)
+        else -> EnsureControllerDecision.ReuseExisting
+    }
