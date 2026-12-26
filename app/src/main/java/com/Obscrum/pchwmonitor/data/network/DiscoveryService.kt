@@ -10,9 +10,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import org.json.JSONObject
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import java.net.DatagramPacket
 import java.net.DatagramSocket
+import java.nio.charset.StandardCharsets
 
 class DiscoveryService(
     private val scope: CoroutineScope,
@@ -23,6 +25,44 @@ class DiscoveryService(
         private const val BROADCAST_PORT = 8766
         private const val MAGIC = "PCHW"
         private const val BUFFER_SIZE = 1024
+        internal const val MAX_SERVERS = 32
+
+        private val discoveryJson = Json { ignoreUnknownKeys = true }
+
+        @Serializable
+        private data class DiscoveryPacket(
+            val magic: String? = null,
+            val name: String? = null,
+            val port: Int? = null,
+            val version: String? = null,
+        )
+
+        internal fun parseDiscoveryPacket(
+            data: ByteArray,
+            length: Int,
+            senderIp: String?,
+            port: Int,
+        ): DiscoveredServer? {
+            val packet = try {
+                discoveryJson.decodeFromString<DiscoveryPacket>(String(data, 0, length, StandardCharsets.UTF_8))
+            } catch (e: Exception) {
+                return null // malformed JSON: the caller continues to the next packet
+            }
+            if (packet.magic != MAGIC) return null
+            return DiscoveredServer(
+                name = packet.name ?: "",
+                ip = senderIp ?: "",
+                port = packet.port ?: port,
+                version = packet.version ?: "unknown",
+            )
+        }
+
+        internal fun shouldAcceptDiscovered(
+            existing: Collection<DiscoveredServer>,
+            candidate: DiscoveredServer,
+        ): Boolean {
+            return existing.size < MAX_SERVERS && existing.none { it.ip == candidate.ip && it.port == candidate.port }
+        }
     }
 
     data class DiscoveredServer(
@@ -73,22 +113,12 @@ class DiscoveryService(
                 while (System.currentTimeMillis() - startTime < timeoutMs) {
                     try {
                         socket.receive(packet)
-                        val message = String(packet.data, 0, packet.length)
-                        val json = JSONObject(message)
-
-                        if (json.optString("magic") == MAGIC) {
-                            val server = DiscoveredServer(
-                                name = json.optString("name", ""),
-                                ip = json.optString("ip", ""),
-                                port = json.optInt("port", 8765),
-                                version = json.optString("version", "unknown"),
-                            )
-
-                            if (discovered.none { it.ip == server.ip && it.port == server.port }) {
-                                discovered.add(server)
-                                _servers.value = discovered.toList()
-                                Log.d(TAG, "Discovered server: ${server.name} at ${server.ip}:${server.port}")
-                            }
+                        val senderIp = packet.address?.hostAddress
+                        val server = parseDiscoveryPacket(packet.data, packet.length, senderIp, 8765) ?: continue
+                        if (shouldAcceptDiscovered(discovered, server)) {
+                            discovered.add(server)
+                            _servers.value = discovered.toList()
+                            Log.d(TAG, "Discovered server: ${server.name} at ${server.ip}:${server.port}")
                         }
                     } catch (e: java.net.SocketTimeoutException) {
                         break
