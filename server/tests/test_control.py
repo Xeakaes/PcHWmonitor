@@ -1,0 +1,129 @@
+import asyncio
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from control import (  # noqa: E402
+    CONTROL_SOCKET_NAME,
+    NotSupportedError,
+    send_command,
+    start_control_server,
+)
+
+
+def _start_server(config_dir, status, stop, tunnel_action):
+    """Run start_control_server in a daemon thread; return once the socket exists."""
+
+    def _run():
+        asyncio.run(start_control_server(config_dir, status=status, stop=stop, tunnel_action=tunnel_action))
+
+    thread = threading.Thread(target=_run, daemon=True)
+    thread.start()
+    deadline = time.time() + 5.0
+    socket_path = config_dir / CONTROL_SOCKET_NAME
+    while not socket_path.exists():
+        if time.time() > deadline:
+            raise RuntimeError("control socket never appeared")
+        time.sleep(0.01)
+    return thread
+
+
+def test_status_roundtrip(tmp_path):
+    seen = {"n": 0}
+
+    def status():
+        seen["n"] += 1
+        return {"port": 9999, "tunnel": "off", "source": "linux"}
+
+    stopped = []
+
+    def stop():
+        stopped.append(True)
+
+    calls = []
+
+    def tunnel_action(action):
+        calls.append(action)
+        return True
+
+    _start_server(tmp_path, status, stop, tunnel_action)
+
+    resp = send_command(tmp_path, {"cmd": "status"})
+    assert resp == {"ok": True, "port": 9999, "tunnel": "off", "source": "linux"}
+    assert seen["n"] == 1
+    assert stopped == []
+    assert calls == []
+
+
+def test_stop_invokes_stop_callback(tmp_path):
+    stopped = []
+
+    def stop():
+        stopped.append(True)
+
+    def status():
+        return {"port": 8765, "tunnel": "off", "source": "linux"}
+
+    def tunnel_action(action):
+        return True
+
+    _start_server(tmp_path, status, stop, tunnel_action)
+
+    # The response must arrive before the server shuts down.
+    resp = send_command(tmp_path, {"cmd": "stop"})
+    assert resp == {"ok": True}
+    assert stopped == [True]
+
+
+def test_tunnel_action_forwards_on_off(tmp_path):
+    calls = []
+
+    def tunnel_action(action):
+        calls.append(action)
+        return True
+
+    def status():
+        return {"port": 8765, "tunnel": "off", "source": "linux"}
+
+    def stop():
+        pass
+
+    _start_server(tmp_path, status, stop, tunnel_action)
+
+    resp_on = send_command(tmp_path, {"cmd": "tunnel", "action": "on"})
+    assert resp_on == {"ok": True}
+    resp_off = send_command(tmp_path, {"cmd": "tunnel", "action": "off"})
+    assert resp_off == {"ok": True}
+    assert calls == ["on", "off"]
+
+
+def test_stale_socket_file_is_unlinked_on_bind(tmp_path):
+    # A garbage control.sock left by a crashed run must not block a new start.
+    socket_path = tmp_path / CONTROL_SOCKET_NAME
+    socket_path.write_text("garbage")
+
+    def status():
+        return {"port": 8765, "tunnel": "off", "source": "linux"}
+
+    def stop():
+        pass
+
+    def tunnel_action(action):
+        return True
+
+    _start_server(tmp_path, status, stop, tunnel_action)
+    assert socket_path.exists()
+
+
+def test_windows_client_raises_not_supported(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    with pytest.raises(
+        NotSupportedError,
+        match="control subcommands are not available on Windows; use the tray",
+    ):
+        send_command({}, {"cmd": "status"})

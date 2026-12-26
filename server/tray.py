@@ -347,9 +347,25 @@ def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel:
     icon.run()
 
 
-def _serve_in_thread(app: FastAPI, port: int, stop_event: threading.Event, ssl_cert: str | None = None, ssl_key: str | None = None) -> None:
+def _serve_in_thread(
+    app: FastAPI,
+    port: int,
+    stop_event: threading.Event,
+    ssl_cert: str | None = None,
+    ssl_key: str | None = None,
+    control_factory=None,
+) -> None:
     try:
-        asyncio.run(_run_forever(app, port, stop_event, ssl_cert=ssl_cert, ssl_key=ssl_key))
+        asyncio.run(
+            _run_forever(
+                app,
+                port,
+                stop_event,
+                ssl_cert=ssl_cert,
+                ssl_key=ssl_key,
+                control_factory=control_factory,
+            )
+        )
     except asyncio.CancelledError:
         pass
     finally:
@@ -362,9 +378,16 @@ def _run_with_tray(
     ssl_cert: str | None = None,
     ssl_key: str | None = None,
     tunnel_manager: TunnelManager | None = None,
+    stop_event: threading.Event | None = None,
+    control_factory=None,
 ) -> None:
-    stop_event = threading.Event()
-    thread = threading.Thread(target=_serve_in_thread, args=(app, port, stop_event, ssl_cert, ssl_key), daemon=True)
+    if stop_event is None:
+        stop_event = threading.Event()
+    thread = threading.Thread(
+        target=_serve_in_thread,
+        args=(app, port, stop_event, ssl_cert, ssl_key, control_factory),
+        daemon=True,
+    )
     thread.start()
     tunnel = tunnel_manager if tunnel_manager is not None else TunnelManager()
     _run_tray(stop_event, token=app.state.token, port=port, tunnel=tunnel, tls=bool(ssl_cert))

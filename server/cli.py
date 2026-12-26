@@ -5,9 +5,11 @@ import os
 import secrets
 import signal
 import sys
+import threading
 from pathlib import Path
 
 from app import _run_forever, build_app
+from control import NotSupportedError, send_command, start_control_server
 from tray import _run_with_tray
 from tunnel import TunnelManager, default_config_dir
 
@@ -50,8 +52,60 @@ def load_or_create_token(config_dir: Path) -> str:
     return token
 
 
+def _run_client(argv: list[str]) -> None:
+    """Talk to a running server over the control socket: stop | status | tunnel on|off."""
+    config_dir = default_config_dir()
+    subcommand = argv[0]
+
+    try:
+        if subcommand == "status":
+            resp = send_command(config_dir, {"cmd": "status"})
+            if resp.get("ok"):
+                print(f"source={resp.get('source')} port={resp.get('port')} tunnel={resp.get('tunnel')}")
+            else:
+                print(f"status: {resp.get('error') or 'failed'}", file=sys.stderr)
+                sys.exit(1)
+
+        elif subcommand == "stop":
+            resp = send_command(config_dir, {"cmd": "stop"})
+            if not resp.get("ok"):
+                print(f"stop: {resp.get('error') or 'failed'}", file=sys.stderr)
+                sys.exit(1)
+
+        elif subcommand == "tunnel":
+            if len(argv) < 2 or argv[1] not in {"on", "off"}:
+                print("usage: main.py tunnel on|off", file=sys.stderr)
+                sys.exit(2)
+            resp = send_command(config_dir, {"cmd": "tunnel", "action": argv[1]})
+            if resp.get("ok"):
+                print(f"tunnel {argv[1]}: ok")
+            else:
+                print(f"tunnel {argv[1]}: {resp.get('error') or 'failed'}", file=sys.stderr)
+                sys.exit(1)
+
+        else:  # unreachable: guarded by the caller
+            print(f"unknown subcommand: {subcommand}", file=sys.stderr)
+            sys.exit(2)
+
+    except NotSupportedError as exc:
+        print(str(exc), file=sys.stderr)
+        sys.exit(1)
+    except OSError as exc:
+        print(f"could not reach the control server: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+
 def main() -> None:
     _redirect_noconsole_streams()
+
+    argv = sys.argv[1:]
+    if argv and argv[0] in {"stop", "status", "tunnel"}:
+        _run_client(argv)
+        return
+    if argv and argv[0] == "start":
+        # explicit `start` means "run": strip it so the parser sees the flags.
+        sys.argv = [sys.argv[0]] + argv[1:]
+
     parser = argparse.ArgumentParser(description="PC HW Monitor bridge server")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--simulate", action="store_true", help="generate fake data instead of reading hardware")
@@ -117,9 +171,47 @@ def main() -> None:
     # first: a SIGTERM before/outside uvicorn's handler becomes SystemExit(0)
     # so the finally block below always runs and stops the tunnel.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+
+    config_dir = default_config_dir()
+    stop_event = threading.Event()
+
+    def status() -> dict:
+        return {
+            "port": args.port,
+            "tunnel": manager.state.value,
+            "source": app.state.welcome.source,
+        }
+
+    def stop() -> None:
+        # Existing graceful shutdown path: uvicorn should_exit via stop_event.
+        # The control socket handler calls this only after it has sent the
+        # {"ok": true} response, so the client never times out.
+        stop_event.set()
+
+    def tunnel_action(action: str) -> bool:
+        # Reuse the existing TunnelManager; no new tunnel logic.
+        if action == "on":
+            return manager.start_quick(args.port, tls=tls)
+        if action == "off":
+            manager.stop()
+            return True
+        return False
+
+    control_factory = lambda: start_control_server(
+        config_dir, status=status, stop=stop, tunnel_action=tunnel_action
+    )
+
     try:
         if getattr(sys, "frozen", False) and not args.simulate:
-            _run_with_tray(app, args.port, ssl_cert=ssl_cert, ssl_key=ssl_key, tunnel_manager=manager)
+            _run_with_tray(
+                app,
+                args.port,
+                ssl_cert=ssl_cert,
+                ssl_key=ssl_key,
+                tunnel_manager=manager,
+                stop_event=stop_event,
+                control_factory=control_factory,
+            )
         else:
             scheme = "wss" if ssl_cert else "ws"
             print(f"\n{'='*50}")
@@ -132,7 +224,16 @@ def main() -> None:
             elif args.tunnel is not None:
                 print(f"  TUNNEL: starting... check tray icon or logs")
             print(f"{'='*50}\n")
-            asyncio.run(_run_forever(app, args.port, ssl_cert=ssl_cert, ssl_key=ssl_key))
+            asyncio.run(
+                _run_forever(
+                    app,
+                    args.port,
+                    stop_event=stop_event,
+                    ssl_cert=ssl_cert,
+                    ssl_key=ssl_key,
+                    control_factory=control_factory,
+                )
+            )
     finally:
         manager.stop()
 

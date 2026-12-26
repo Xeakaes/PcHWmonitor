@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from typing import Awaitable, Callable
 
 import uvicorn
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -229,11 +230,19 @@ def build_app(
     return app
 
 
-async def _run_forever(app: FastAPI, port: int, stop_event: threading.Event | None = None, ssl_cert: str | None = None, ssl_key: str | None = None) -> None:
+async def _run_forever(
+    app: FastAPI,
+    port: int,
+    stop_event: threading.Event | None = None,
+    ssl_cert: str | None = None,
+    ssl_key: str | None = None,
+    control_factory: Callable[[], Awaitable[None]] | None = None,
+) -> None:
     task = asyncio.create_task(app.state.hub.tick_forever())
     # Start UDP broadcast for LAN discovery
     broadcast_thread = start_broadcast(port, app.state.welcome.serverName)
     monitor = None
+    control_task = None
     try:
         config = uvicorn.Config(
             app, host="0.0.0.0", port=port,
@@ -243,8 +252,12 @@ async def _run_forever(app: FastAPI, port: int, stop_event: threading.Event | No
         server = uvicorn.Server(config)
         if stop_event is not None:
             monitor = asyncio.create_task(_wait_for_stop(server, stop_event))
+        if control_factory is not None:
+            control_task = asyncio.create_task(control_factory())
         await server.serve()
     finally:
+        if control_task is not None:
+            control_task.cancel()
         if monitor is not None:
             monitor.cancel()
         task.cancel()
