@@ -1,4 +1,5 @@
 import asyncio
+import stat
 import sys
 import threading
 import time
@@ -19,7 +20,7 @@ from control import (  # noqa: E402
 
 
 def _start_server(config_dir, status, stop, tunnel_action):
-    """Run start_control_server in a daemon thread; return once the socket exists."""
+    """Run start_control_server in a daemon thread; return once the socket answers."""
 
     def _run():
         asyncio.run(start_control_server(config_dir, status=status, stop=stop, tunnel_action=tunnel_action))
@@ -28,10 +29,22 @@ def _start_server(config_dir, status, stop, tunnel_action):
     thread.start()
     deadline = time.time() + 5.0
     socket_path = config_dir / CONTROL_SOCKET_NAME
+    # exists() alone cannot be the readiness gate: a stale file pre-placed at the
+    # path satisfies it immediately, before the server has unlinked/replaced it.
+    # Wait for a real status round-trip so we only return once the live socket
+    # is bound and answering.
     while not socket_path.exists():
         if time.time() > deadline:
             raise RuntimeError("control socket never appeared")
         time.sleep(0.01)
+    while True:
+        try:
+            send_command(config_dir, {"cmd": "status"})
+            break
+        except Exception:
+            if time.time() > deadline:
+                raise RuntimeError("control socket never became ready")
+            time.sleep(0.01)
     return thread
 
 
@@ -57,7 +70,9 @@ def test_status_roundtrip(tmp_path):
 
     resp = send_command(tmp_path, {"cmd": "status"})
     assert resp == {"ok": True, "port": 9999, "tunnel": "off", "source": "linux"}
-    assert seen["n"] == 1
+    # _start_server probes status for readiness, so the callback ran at least once
+    # before this test's own request; assert it ran, not an exact count.
+    assert seen["n"] >= 1
     assert stopped == []
     assert calls == []
 
@@ -119,7 +134,9 @@ def test_stale_socket_file_is_unlinked_on_bind(tmp_path):
         return True
 
     _start_server(tmp_path, status, stop, tunnel_action)
-    assert socket_path.exists()
+    # The garbage file must have been replaced by a real bound socket, not
+    # merely still exist as the pre-placed regular file.
+    assert stat.S_ISSOCK(socket_path.stat().st_mode)
 
 
 def test_windows_client_raises_not_supported(monkeypatch):
