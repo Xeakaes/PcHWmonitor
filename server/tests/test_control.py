@@ -67,12 +67,13 @@ def test_status_roundtrip(tmp_path):
         return True
 
     _start_server(tmp_path, status, stop, tunnel_action)
+    seen["n"] = 0
 
     resp = send_command(tmp_path, {"cmd": "status"})
     assert resp == {"ok": True, "port": 9999, "tunnel": "off", "source": "linux"}
-    # _start_server probes status for readiness, so the callback ran at least once
-    # before this test's own request; assert it ran, not an exact count.
-    assert seen["n"] >= 1
+    # The probe retries during _start_server may have run status() more than once;
+    # reset so we count only this test's own request. Exactly one status() call.
+    assert seen["n"] == 1
     assert stopped == []
     assert calls == []
 
