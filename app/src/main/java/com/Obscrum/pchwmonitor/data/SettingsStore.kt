@@ -251,6 +251,14 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         }
     }
 
+    suspend fun updateServerToken(id: String, token: String) {
+        dataStore.edit { prefs ->
+            val current = decodeServers(prefs)
+            val updated = current.map { if (it.id == id) it.copy(token = token) else it }
+            prefs[keyServersJson] = json.encodeToString(updated)
+        }
+    }
+
     suspend fun updateServerConnection(
         id: String,
         name: String,

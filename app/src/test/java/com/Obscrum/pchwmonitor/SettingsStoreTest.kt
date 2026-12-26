@@ -243,6 +243,23 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun updateServerToken_replacesOnlyTargetRow() = runTest {
+        val handle = store(tmpDir())
+        val a = ServerConfig(id = "a", name = "A", ip = "10.0.0.1", port = 9000, token = "old")
+        val b = ServerConfig(id = "b", name = "B", ip = "10.0.0.2", port = 9001, token = "tok-b")
+        handle.store.addServer(a)
+        handle.store.addServer(b)
+
+        handle.store.updateServerToken("a", "newtok")
+
+        val s = handle.store.settings.first()
+        assertEquals("newtok", s.servers.first { it.id == "a" }.token)
+        assertEquals("10.0.0.1", s.servers.first { it.id == "a" }.ip)
+        assertEquals("tok-b", s.servers.first { it.id == "b" }.token)
+        handle.close()
+    }
+
+    @Test
     fun updateServerConnection_hostnameSetsUseTls_andClearLeavesIt() = runTest {
         val handle = store(tmpDir())
         handle.store.addServer(ServerConfig(id = "a", name = "A", ip = "10.0.0.1", port = 9000, useTls = false))

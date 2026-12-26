@@ -265,7 +265,13 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun connectViaQr(payload: QrPayload.Result) {
         when (val match = matchServer(settings.value.servers, payload)) {
-            is QrMatch.Existing -> setActiveServer(match.serverId)
+            is QrMatch.Existing -> {
+                // Persist the QR token so a re-scan of a known server (same ip:port, new token)
+                // updates the stored credential instead of being discarded. A token change alters
+                // connSignature, so planConnections disconnects/reconnects the active link with it.
+                viewModelScope.launch { settingsStore.updateServerToken(match.serverId, payload.token) }
+                setActiveServer(match.serverId)
+            }
             is QrMatch.New -> addServer(match.config)
         }
     }
