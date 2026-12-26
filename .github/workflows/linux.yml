@@ -1,0 +1,106 @@
+name: Linux build
+
+# Builds the Linux server binary on CI. No secrets involved: the upstream
+# cloudflared binary is fetched at build time from its official release at a
+# pinned version, so no large binaries live in the repo. On a v* tag the
+# binary is attached to the release shell that the Release workflow opens.
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # cloudflared version is single-sourced here; build_linux.sh reads the same
+  # vars (local defaults only for manual builds). SHA-256 verified on download.
+  CLOUDFLARED_LINUX_VERSION: "2026.9.3"
+  CLOUDFLARED_LINUX_SHA256: "77e26d8d900e0b8469f416239d14b5f296525fdf79fee6f511ef55609e3fbac2"
+
+jobs:
+  linux:
+    name: Build PcHwMonitor (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@8549b9f8f590ad24eab7482f36f6e1e24d34597b # v6.2.0
+        with:
+          python-version: "3.11"
+
+      - name: Create venv and install dependencies
+        shell: bash
+        run: |
+          python -m venv server/.venv
+          server/.venv/bin/python -m pip install --upgrade pip
+          server/.venv/bin/python -m pip install -r server/requirements.txt pyinstaller
+
+      - name: Fetch pinned cloudflared
+        shell: bash
+        run: |
+          mkdir -p server/vendor
+          if [[ ! -f server/vendor/cloudflared-linux-amd64 ]]; then
+            echo "Downloading cloudflared $CLOUDFLARED_LINUX_VERSION into server/vendor..."
+            curl -fsSL -o server/vendor/cloudflared-linux-amd64 "https://github.com/cloudflare/cloudflared/releases/download/$CLOUDFLARED_LINUX_VERSION/cloudflared-linux-amd64"
+          fi
+          actual=$(sha256sum server/vendor/cloudflared-linux-amd64 | awk '{print $1}')
+          if [[ "$actual" != "$CLOUDFLARED_LINUX_SHA256" ]]; then
+            echo "ERROR: SHA-256 mismatch for cloudflared: $actual" >&2
+            rm -f server/vendor/cloudflared-linux-amd64
+            exit 1
+          fi
+          chmod +x server/vendor/cloudflared-linux-amd64
+
+      - name: Build Linux binary
+        shell: bash
+        run: |
+          chmod +x build_linux.sh
+          ./build_linux.sh
+
+      - name: Smoke test
+        shell: bash
+        run: |
+          if [[ ! -x dist/PcHwMonitor ]]; then
+            echo "dist/PcHwMonitor not produced" >&2
+            exit 1
+          fi
+          ./dist/PcHwMonitor --simulate --port 8766 --token ci-smoke > smoke.out 2>&1 &
+          PID=$!
+          ok=false
+          for i in $(seq 1 30); do
+            if r=$(curl -fsS --max-time 3 http://127.0.0.1:8766/health 2>/dev/null) && [ "$r" = '{"ok":true}' ]; then
+              ok=true
+              break
+            fi
+            sleep 2
+          done
+          kill "$PID" 2>/dev/null || true
+          wait "$PID" 2>/dev/null || true
+          if [ "$ok" != true ]; then
+            echo "--- smoke.out ---"; cat smoke.out 2>/dev/null || true
+            exit 1
+          fi
+          echo "health OK"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: PcHwMonitor-${{ github.ref_name }}
+          path: dist/PcHwMonitor
+          if-no-files-found: error
+
+      - name: Attach binary to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
+        with:
+          files: dist/PcHwMonitor
