@@ -7,6 +7,7 @@ import signal
 import sys
 import threading
 from pathlib import Path
+from typing import Callable
 
 from app import _run_forever, build_app
 from control import NotSupportedError, send_command, start_control_server
@@ -50,6 +51,24 @@ def load_or_create_token(config_dir: Path) -> str:
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(token)
     return token
+
+
+def _build_control_factory(
+    config_dir: Path,
+    status: Callable[[], dict],
+    stop: Callable[[], None],
+    tunnel_action: Callable[[str], bool],
+):
+    """Build the control-socket server starter, or None on Windows.
+
+    The control socket is POSIX-only; on win32 the subcommands print
+    "use the tray" and the server must never start a Unix socket.
+    """
+    if sys.platform == "win32":
+        return None
+    return lambda: start_control_server(
+        config_dir, status=status, stop=stop, tunnel_action=tunnel_action
+    )
 
 
 def _run_client(argv: list[str]) -> None:
@@ -197,9 +216,7 @@ def main() -> None:
             return True
         return False
 
-    control_factory = lambda: start_control_server(
-        config_dir, status=status, stop=stop, tunnel_action=tunnel_action
-    )
+    control_factory = _build_control_factory(config_dir, status, stop, tunnel_action)
 
     try:
         if getattr(sys, "frozen", False) and not args.simulate:

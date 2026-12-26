@@ -8,6 +8,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import cli  # noqa: E402
+
 from control import (  # noqa: E402
     CONTROL_SOCKET_NAME,
     NotSupportedError,
@@ -127,3 +129,28 @@ def test_windows_client_raises_not_supported(monkeypatch):
         match="control subcommands are not available on Windows; use the tray",
     ):
         send_command({}, {"cmd": "status"})
+
+
+def test_control_factory_none_on_win32(monkeypatch, tmp_path):
+    # The control socket server must NOT be built on Windows at all.
+    monkeypatch.setattr(sys, "platform", "win32")
+    factory = cli._build_control_factory(
+        tmp_path, lambda: {}, lambda: None, lambda action: True
+    )
+    assert factory is None
+
+
+def test_control_factory_callable_on_posix(monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "platform", "linux")
+    started = []
+
+    def fake_start(config_dir, *, status, stop, tunnel_action):
+        started.append(True)
+
+    monkeypatch.setattr(cli, "start_control_server", fake_start)
+    factory = cli._build_control_factory(
+        tmp_path, lambda: {}, lambda: None, lambda action: True
+    )
+    assert callable(factory)
+    factory()
+    assert started == [True]
