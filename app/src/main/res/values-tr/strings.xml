@@ -195,4 +195,6 @@
     <string name="setup_info_got_it">Anladım</string>
     <string name="setup_info_copied">Bağlantı kopyalandı</string>
     <string name="setup_help_description">Kurulum yardımı</string>
+    <string name="use_tls_toggle">Use TLS (wss://)</string>
+    <string name="err_invalid_hostname">Hostname could not be parsed</string>
 </resources>

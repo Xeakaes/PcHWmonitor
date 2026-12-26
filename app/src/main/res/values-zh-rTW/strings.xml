@@ -195,4 +195,6 @@
     <string name="setup_info_got_it">知道了</string>
     <string name="setup_info_copied">連結已複製</string>
     <string name="setup_help_description">設定說明</string>
+    <string name="use_tls_toggle">Use TLS (wss://)</string>
+    <string name="err_invalid_hostname">Hostname could not be parsed</string>
 </resources>

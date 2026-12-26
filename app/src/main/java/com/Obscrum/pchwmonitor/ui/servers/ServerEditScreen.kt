@@ -166,7 +166,7 @@ fun ServerEditScreen(
                     onCheckedChange = { viewModel.useTls.value = it },
                 )
                 Text(
-                    text = "Use TLS (wss://)",
+                    text = stringResource(R.string.use_tls_toggle),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
@@ -252,7 +252,7 @@ private fun FieldIssueMessages(issues: List<FieldIssue>, field: ServerField) {
         val message = when (issue.code) {
             IssueCode.EMPTY_IP -> stringResource(R.string.err_empty_ip)
             IssueCode.INVALID_PORT -> stringResource(R.string.err_invalid_port)
-            IssueCode.INVALID_HOSTNAME -> "Hostname could not be parsed"
+            IssueCode.INVALID_HOSTNAME -> stringResource(R.string.err_invalid_hostname)
             IssueCode.DUPLICATE_NAME -> stringResource(R.string.err_duplicate_name)
         }
         Text(
