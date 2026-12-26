@@ -146,7 +146,7 @@ python3 -m venv .venv
 ```bash
 curl http://localhost:8765/health          # {"ok":true}
 .venv/bin/python smoke_test.py             # verifies welcome + 3 status messages
-.venv/bin/python -m pytest tests -v        # 78 server tests
+.venv/bin/python -m pytest tests -v        # 142 server tests
 ```
 
 #### Linux server
@@ -203,7 +203,7 @@ Control subcommands are POSIX-only; on Windows they print "use the tray".
 adb install app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Tests: `./gradlew :app:testDebugUnitTest` (141 unit tests)
+Tests: `./gradlew :app:testDebugUnitTest` (188 unit tests)
 
 **Something not working?** Report it on the [GitHub Issues](https://github.com/Xeakaes/PcHWmonitor/issues) page.
 
@@ -467,7 +467,7 @@ python3 -m venv .venv
 ```bash
 curl http://localhost:8765/health          # {"ok":true}
 .venv/bin/python smoke_test.py             # welcome + 3 status mesajı doğrular
-.venv/bin/python -m pytest tests -v        # 78 sunucu testi
+.venv/bin/python -m pytest tests -v        # 142 sunucu testi
 ```
 
 #### Linux sunucu
@@ -524,7 +524,7 @@ Kontrol alt komutları yalnızca POSIX'te çalışır; Windows'da "use the tray"
 adb install app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Testler: `./gradlew :app:testDebugUnitTest` (141 birim testi)
+Testler: `./gradlew :app:testDebugUnitTest` (188 birim testi)
 
 **Sorun mu var?** [GitHub Issues](https://github.com/Xeakaes/PcHWmonitor/issues) sayfasından bildir.
 

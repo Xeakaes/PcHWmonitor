@@ -34,19 +34,27 @@
 - [x] Store launches: F-Droid live (v1.6.3, versionCode 11) + Google Play production (2026-11-23, 100% rollout) + GitHub Releases
 - [x] Greek localization (community PR #2 by @theoasima) + `el` in the language picker → 15 languages
 
-## Next — v1.6.4
+## Shipped — v1.6.4 (2026-11-24, GitHub only)
 
-- [ ] **[P1] Plaintext token flow**: don't send auth tokens over plain `ws://` without explicit user consent; keep the insecure-connection warning visible after connect
-- [ ] **[P2] UI-thread `runBlocking`**: `ServerEditViewModel.save()` → coroutine with `isSaving` state
-- [ ] **[P2] FPS time window**: frame-count cap (`deque(maxlen=1800)`) → timestamp-based real 30 s window with tests
-- [ ] **[P3] Hardware compatibility test matrix**: LHM fixture archive, missing/null sensor cases
+- [x] UI-thread `runBlocking` fix: `ServerEditViewModel.save()` runs off Main (`1b5929a05d`)
+- [x] Structured `AppError` codes mapped to real messages incl. `error_address_invalid`, all locales (`c9888d5bae`)
+- [x] FPS time window: timestamp-based real 30 s window replaces frame-count cap (`cf87083b22`)
+- [x] Per-server plaintext consent dialog + persistent unencrypted-connection banner
+- Not shipped to F-Droid / Google Play (next store release = v1.7)
 
-## Vision — v1.7+
+## In progress — v1.7 (target 2026-12-28)
+
+- [x] Android audit fixes (18 tasks): permissions, private-host strictness, WS isolation, QR token, corrupt-JSON hardening, hostname+TLS, history/backup/privacy, background decode, test hardening — 188 unit tests, lint 0 errors; documented exception: FGS `onTimeout` handler (finding 031) deferred pending Play policy review
+- [x] Linux server support: native sensor source, cloudflared finder, CLI control, `build_linux.sh` + GitHub Actions, tray with headless fallback, README quickstart — 142 server tests
+- [ ] Release gate: Windows tray smoke, Android 17 flow on device/emulator (incl. instrumented MigrationTest), AMD finding-05 fixture + release-note caveat
+- [ ] GitHub release v1.7 + F-Droid MR (draft first)
+
+## Vision — v1.8+
+
+- [ ] **Better simulation mode**: Enhance `--simulate` mode with more realistic hardware profiles
 
 ### Server-Side
 
-- [ ] **Linux server support (v1.7)**: Native Linux sensor source via psutil (CPU/RAM/temps/fans, optional NVML GPU), `source=auto` Linux fallback instead of lhm-lib/http, one-file Linux build script with cloudflared-linux embed, optional tray (pystray/AppIndicator), README quickstart. FPS stays Windows-only (PresentMon/ETW). Server core, XDG config path, cloudflared finder and CI smoke already pass on Ubuntu
-- [ ] **Better simulation mode**: Enhance `--simulate` mode with more realistic hardware profiles
 - [ ] **FPS improvements**: Add `--fps-process` auto-detection for common games
 - [ ] **Disk I/O improvements**: Add read/write latency metrics, SMART data support
 - [ ] **Network enhancements**: Add bandwidth history, per-interface statistics
@@ -74,7 +82,7 @@
 ### Build & Distribution
 
 - [ ] **Multiple architecture support**: ARM64, x86_64 builds
-- [ ] **Automated testing**: Expand test coverage (currently 141 Android + 78 server tests)
+- [ ] **Automated testing**: Expand test coverage (currently 188 Android + 142 server tests)
 
 ### Documentation
 
@@ -84,7 +92,7 @@
 
 ### Long-term Vision (v2.0)
 
-- [ ] **Cross-platform host**: macOS support for the server (Linux ships in v1.7)
+- [ ] **Cross-platform host**: macOS support for the server (Linux shipped in v1.7)
 - [ ] **Browser-based config**: Web interface for PC server configuration
 - [ ] **Cloud sync**: Optional encrypted sync of historical data
 - [ ] **Plugin system**: Extensible sensor/plugin architecture
