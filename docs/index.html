@@ -570,8 +570,8 @@ section { padding: var(--spacing-section) 0; }
         <div class="feature-row">
           <span class="num keycap">03</span>
           <div class="feature-row-content">
-            <h3 class="heading-md">Zero-install Windows EXE</h3>
-            <p class="body-md">Operates as a single executable file with no bulky installers. Cloudflared, LibreHardwareMonitor and PresentMon are embedded, so tunnels and FPS work out of the box. Includes a safe `--simulate` mode for testing.</p>
+            <h3 class="heading-md">Zero-install server (Windows + Linux)</h3>
+            <p class="body-md">A single executable, no installer — the Windows EXE or the Linux `PcHwMonitor` binary from GitHub Releases. Cloudflared, LibreHardwareMonitor and PresentMon are embedded on Windows; Linux reads sensors natively via `/sys/class/hwmon` (NVIDIA via `nvidia-smi`). Headless by default, CLI-controlled (`status | stop | tunnel on|off`); tray is conditional. Includes `--simulate` test mode. FPS via PresentMon stays Windows-only.</p>
           </div>
         </div>
 
@@ -593,7 +593,7 @@ section { padding: var(--spacing-section) 0; }
       <div class="card-grid card-grid-3">
         <div class="feature-card-elevated">
           <h3 class="heading-md">1. Host PC</h3>
-          <p class="body-sm">PcHwMonitor.exe reads hardware data via an embedded LibreHardwareMonitor library and PresentMon64 in the background.</p>
+          <p class="body-sm">The host server — Windows EXE or Linux `PcHwMonitor` binary — reads hardware data (LibreHardwareMonitor/PresentMon on Windows; native `/sys/class/hwmon` and `nvidia-smi` on Linux) and streams it to your phone.</p>
         </div>
         <div class="feature-card-elevated">
           <h3 class="heading-md">2. Wi-Fi Stream</h3>
