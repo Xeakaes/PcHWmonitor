@@ -10,12 +10,16 @@ import com.Obscrum.pchwmonitor.data.isInsecureConnection
 import com.Obscrum.pchwmonitor.data.planConnections
 import com.Obscrum.pchwmonitor.data.planOnStop
 import com.Obscrum.pchwmonitor.data.resolveActiveServerId
+import com.Obscrum.pchwmonitor.data.ActiveUiState
+import com.Obscrum.pchwmonitor.data.clearedActiveUiState
+import com.Obscrum.pchwmonitor.data.pinChanged
 import com.Obscrum.pchwmonitor.data.requiresPlaintextConsent
 import com.Obscrum.pchwmonitor.data.toConnectionKey
 import com.Obscrum.pchwmonitor.ui.dashboard.DashboardLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -279,5 +283,28 @@ class ConnectionPolicyTest {
         assertFalse(isInsecureConnection(ConnectionState.DISCONNECTED, plain))
         assertFalse(isInsecureConnection(ConnectionState.CONNECTED, plain.copy(useTls = true)))
         assertFalse(isInsecureConnection(ConnectionState.CONNECTED, null))
+    }
+
+    @Test
+    fun clearedActiveUiState_isNullStatusDisconnectedAndCleared() {
+        // The state collectFromActiveController resets to before (re)collecting from the
+        // live controller: nothing from a previous PC may linger (BULGU-33).
+        val s = clearedActiveUiState()
+        assertNull(s.status)
+        assertEquals(ConnectionState.DISCONNECTED, s.connection)
+        assertNull(s.lastError)
+        assertNull(s.pendingCertHash)
+        assertFalse(s.insecureConnection)
+    }
+
+    @Test
+    fun pinChanged_decidesControllerRecreation() {
+        // The cert pin is baked into the WebSocketClient at construction, so any change
+        // requires a fresh controller; null-to-null is not a change (BULGU-33).
+        assertFalse(pinChanged(null, null))
+        assertTrue(pinChanged(null, "sha256/abc"))
+        assertFalse(pinChanged("sha256/abc", "sha256/abc"))
+        assertTrue(pinChanged("sha256/abc", null))
+        assertTrue(pinChanged("sha256/abc", "sha256/def"))
     }
 }

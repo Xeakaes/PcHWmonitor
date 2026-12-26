@@ -12,6 +12,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.viewModelScope
 import com.Obscrum.pchwmonitor.data.AppSettings
 import com.Obscrum.pchwmonitor.data.AppError
+import com.Obscrum.pchwmonitor.data.clearedActiveUiState
 import com.Obscrum.pchwmonitor.data.ConnectionKey
 import com.Obscrum.pchwmonitor.data.ConnectionPlan
 import com.Obscrum.pchwmonitor.data.isInsecureConnection
@@ -21,6 +22,7 @@ import com.Obscrum.pchwmonitor.data.SettingsStore
 import com.Obscrum.pchwmonitor.data.ThemeMode
 import com.Obscrum.pchwmonitor.data.planConnections
 import com.Obscrum.pchwmonitor.data.planOnStop
+import com.Obscrum.pchwmonitor.data.pinChanged
 import com.Obscrum.pchwmonitor.data.resolveActiveServerId
 import com.Obscrum.pchwmonitor.data.toConnectionKey
 import com.Obscrum.pchwmonitor.data.local.HistoryDb
@@ -99,6 +101,7 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
 
     // Multi-PC state
     private val _controllers = mutableMapOf<String, MonitorController>()
+    private val controllerPins = mutableMapOf<String, String?>()
     private val connectedConfigs = mutableMapOf<String, ServerConfig>()
     private val _activeServerId = MutableStateFlow<String?>(null)
     val activeServerId: StateFlow<String?> = _activeServerId.asStateFlow()
@@ -185,13 +188,21 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun ensureController(id: String, cfg: ServerConfig): MonitorController =
-        _controllers.getOrPut(id) {
+    private fun ensureController(id: String, cfg: ServerConfig): MonitorController {
+        // The cert pin is baked into the WebSocketClient at construction; a changed pin
+        // requires a fresh controller (BULGU-33).
+        if (id in _controllers && pinChanged(controllerPins[id], cfg.trustedCertHash)) {
+            _controllers.remove(id)?.dispose()
+            controllerPins.remove(id)
+        }
+        return _controllers.getOrPut(id) {
+            controllerPins[id] = cfg.trustedCertHash
             val client = WebSocketClient(parser = StatusParser, trustedCertHash = cfg.trustedCertHash)
             val hist = HistoryRepository(HistoryDb.get(getApplication()).historyDao())
             MonitorController(client = client, history = hist, scope = viewModelScope, pcId = id)
                 .also { it.start() }
         }
+    }
 
     private fun repairActive(key: ConnectionKey) {
         // key.activeServerId (persisted settings) is the single source of truth; a stale
@@ -206,15 +217,17 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
     private fun collectFromActiveController() {
         activeCollectJobs.forEach { it.cancel() }
         activeCollectJobs.clear()
-        _pendingCertHash.value = null
-        _insecureConnection.value = false
-        val activeId = _activeServerId.value
-        if (activeId == null) {
-            _activeStatus.value = null
-            _activeConnection.value = null
-            _lastError.value = null
-            return
-        }
+        // Reset visible state before (re)collecting so a previous PC's values never linger
+        // (BULGU-33). Same-PC emissions (e.g. a token update) re-populate from the live
+        // controller below — StateFlows emit their current value synchronously on collect —
+        // so there is no user-visible flicker for the same active PC.
+        val reset = clearedActiveUiState()
+        _activeStatus.value = reset.status
+        _activeConnection.value = reset.connection
+        _lastError.value = reset.lastError
+        _pendingCertHash.value = reset.pendingCertHash
+        _insecureConnection.value = reset.insecureConnection
+        val activeId = _activeServerId.value ?: return
         val ctrl = _controllers[activeId] ?: return
         activeCollectJobs += viewModelScope.launch {
             ctrl.status.collect {
@@ -274,22 +287,11 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun trustCert(certHash: String) {
         val activeId = _activeServerId.value ?: return
-        viewModelScope.launch {
-            settingsStore.updateServerCertHash(activeId, certHash)
-            _pendingCertHash.value = null
-            // Reconnect with trusted cert
-            val cfg = settings.value.servers.find { it.id == activeId } ?: return@launch
-            _controllers.remove(activeId)?.dispose()
-            val trusted = cfg.copy(trustedCertHash = certHash, useTls = true)
-            val client = WebSocketClient(parser = StatusParser, trustedCertHash = trusted.trustedCertHash)
-            val hist = HistoryRepository(HistoryDb.get(getApplication()).historyDao())
-            val ctrl = MonitorController(client = client, history = hist, scope = viewModelScope, pcId = activeId)
-            ctrl.start()
-            _controllers[activeId] = ctrl
-            ctrl.connect(trusted.ip, trusted.port, trusted.token, trusted.useTls, trusted.hostname)
-            connectedConfigs[activeId] = trusted
-            collectFromActiveController()
-        }
+        _pendingCertHash.value = null
+        // Persisting the pin changes the server's connSignature, so the settings collector
+        // reconciles via applyPlan -> ensureController, which recreates the controller when
+        // the pin changed (BULGU-33). No connect logic is duplicated here.
+        viewModelScope.launch { settingsStore.updateServerCertHash(activeId, certHash) }
     }
 
     fun confirmPlaintextConsent() {

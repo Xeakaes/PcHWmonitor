@@ -1,6 +1,7 @@
 package com.Obscrum.pchwmonitor.data
 
 import com.Obscrum.pchwmonitor.data.network.ConnectionState
+import com.Obscrum.pchwmonitor.domain.model.SystemStatus
 
 data class ConnectionKey(
     val servers: List<ServerConfig>,
@@ -83,3 +84,25 @@ fun requiresPlaintextConsent(cfg: ServerConfig, consentGranted: Boolean): Boolea
 
 fun isInsecureConnection(state: ConnectionState, cfg: ServerConfig?): Boolean =
     state == ConnectionState.CONNECTED && cfg?.useTls == false
+
+/**
+ * The state the active-PC UI is reset to before (re)collecting from the live controller.
+ * A previous PC's status/connection/error must never linger after a switch (BULGU-33).
+ * Same-PC emissions re-populate from the live controller (StateFlows emit their current
+ * value synchronously on collect), so there is no visible flicker for the same active PC.
+ */
+data class ActiveUiState(
+    val status: SystemStatus?,
+    val connection: ConnectionState,
+    val lastError: AppError?,
+    val pendingCertHash: String?,
+    val insecureConnection: Boolean,
+)
+
+fun clearedActiveUiState(): ActiveUiState =
+    ActiveUiState(null, ConnectionState.DISCONNECTED, null, null, false)
+
+/** Whether a cert-pin change forces the controller to be disposed and recreated.
+ * The pin is baked into the WebSocketClient at construction, so any pin change requires
+ * a new controller; null-to-null is not a change (BULGU-33). */
+fun pinChanged(currentPin: String?, newPin: String?): Boolean = currentPin != newPin
