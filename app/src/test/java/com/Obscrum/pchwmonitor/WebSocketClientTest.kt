@@ -21,15 +21,39 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.Obscrum.pchwmonitor.data.network.UntrustedCertificateException
 import java.io.BufferedReader
+import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.io.InputStreamReader
 import java.net.ServerSocket
 import java.net.Socket
+import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
 import java.util.Base64
+import javax.net.ssl.SSLHandshakeException
+
+// Fixed self-signed PEM certificate fixture. Its server-side SPKI pin
+// (sha256/<Base64 of SHA-256 of SPKI DER>) is
+// sha256/K/vIz2MuwiIun0ozmqUYXzMEFI/un+IqMNOCxe4HgsY=.
+private val TEST_CERT_PEM = """
+    |-----BEGIN CERTIFICATE-----
+    |MIIBfTCCASOgAwIBAgIUVVjc/reSuym6nT7PZ1xesQL4eEswCgYIKoZIzj0EAwIw
+    |FDESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTI2MTIyNjA5MjkwNVoXDTM2MTIyMzA5
+    |MjkwNVowFDESMBAGA1UEAwwJbG9jYWxob3N0MFkwEwYHKoZIzj0CAQYIKoZIzj0D
+    |AQcDQgAExaiB1MV/+H/GikJxPlUFuRXMM6myTPb9+2T62xPbxXMDw6mmAIX1sRvK
+    |BQFAiBGnRDssG/aKp3h7BURYtmpyxKNTMFEwHQYDVR0OBBYEFKnbmTI3WwBZVl1+
+    |k80c/6zI+Mu2MB8GA1UdIwQYMBaAFKnbmTI3WwBZVl1+k80c/6zI+Mu2MA8GA1Ud
+    |EwEB/wQFMAMBAf8wCgYIKoZIzj0EAwIDSAAwRQIgcrKmpZwD7bCaf/Xwi79bEY+R
+    |StDfcmgIrzxVUog28kYCIQDqn+s1HY5qNo6kWz5a4ghrAW9sJ7kYp2LlLq8oRXP5
+    |Wg==
+    |-----END CERTIFICATE-----
+    """.trimMargin()
 
 class WebSocketClientTest {
     private var server: ServerSocket? = null
@@ -231,6 +255,64 @@ class WebSocketClientTest {
     }
 
     /**
+     * computeSpkiPin must produce the server-side SPKI pin format
+     * (sha256/<Base64 of SHA-256 of the SPKI DER>) from a PEM certificate. The
+     * server prints the same sha256/<base64> format at startup, so the pin
+     * surfaced by WsMessage.CertUntrusted matches what the operator sees.
+     */
+    @Test
+    fun `computeSpkiPin produces sha256 base64 SPKI pin from a PEM fixture`() {
+        val factory = CertificateFactory.getInstance("X.509")
+        val cert = factory.generateCertificate(
+            ByteArrayInputStream(TEST_CERT_PEM.toByteArray(StandardCharsets.UTF_8))
+        ) as X509Certificate
+
+        val spkiDer = cert.publicKey.encoded
+        val expected = "sha256/" + Base64.getEncoder().encodeToString(
+            MessageDigest.getInstance("SHA-256").digest(spkiDer)
+        )
+
+        val actual = WebSocketClient.computeSpkiPin(cert) { Base64.getEncoder().encodeToString(it) }
+        assertEquals("SPKI pin must match sha256/<base64> of the certificate's SPKI DER",
+            expected, actual)
+        assertTrue("pin must use the sha256/ prefix", actual.startsWith("sha256/"))
+    }
+
+    /**
+     * BULGU-10: a TLS handshake failure against an untrusted certificate arrives
+     * with response == null (no HTTP response, no peer certificates). The
+     * reporting trust manager wraps the server's SPKI pin as
+     * UntrustedCertificateException in the cause chain, so onFailure must walk
+     * the chain and emit WsMessage.CertUntrusted regardless of response —
+     * otherwise the cert-trust dialog never appears (MonitorController's
+     * certHash flow depends on this message).
+     */
+    @Test
+    fun `handshake failure with null response emits CertUntrusted from the cause chain`() {
+        val fake = FakeOkHttpClient()
+        val c = WebSocketClient(okHttp = fake)
+        client = c
+
+        c.connect("ws://127.0.0.1:9/", null)
+        waitUntil(condition = { fake.opened.size >= 1 })
+        val socket = fake.sockets[0]
+
+        val pin = "sha256/" + Base64.getEncoder().encodeToString(ByteArray(32))
+        val underlying = UntrustedCertificateException(pin, IOException("PKIX path building failed"))
+        val handshakeFailure = SSLHandshakeException("TLS handshake failed").also { it.initCause(underlying) }
+
+        val certUntrusted = awaitMessage(
+            client = c,
+            timeoutMs = 2000,
+            predicate = { it is WsMessage.CertUntrusted && it.certHash == pin },
+            emit = { socket.fail(handshakeFailure, null) },
+        ) as? WsMessage.CertUntrusted
+
+        assertNotNull("CertUntrusted must fire even when response is null", certUntrusted)
+        assertNull("serverName must be null for a handshake failure", certUntrusted?.serverName)
+    }
+
+    /**
      * Subscribes to `client.messages`, then runs `emit` (a fake close/failure)
      * while subscribed so the synchronous `tryEmit` cannot be missed, and
      * returns the first message matching `predicate` within `timeoutMs`.
@@ -306,7 +388,7 @@ class WebSocketClientTest {
             listener.onClosing(this, code, reason)
             listener.onClosed(this, code, reason)
         }
-        fun fail(t: Throwable) = listener.onFailure(this, t, dummyResponse())
+        fun fail(t: Throwable, response: Response? = dummyResponse()) = listener.onFailure(this, t, response)
 
         private fun dummyResponse(): Response = Response.Builder()
             .request(Request.Builder().url("http://localhost/").build())

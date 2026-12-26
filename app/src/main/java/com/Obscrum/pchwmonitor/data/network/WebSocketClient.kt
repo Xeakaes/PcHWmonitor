@@ -22,15 +22,27 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import java.security.KeyStore
 import java.security.MessageDigest
+import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import android.util.Base64
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
-import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLPeerUnverifiedException
 import javax.net.ssl.TrustManager
+import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
+import kotlin.sequences.generateSequence
+
+/**
+ * Thrown by the reporting trust manager when the server presents a certificate
+ * the system does not trust (e.g. self-signed). Carries the server's SPKI pin
+ * (sha256/<Base64>) so the trust dialog can show it even when the TLS handshake
+ * fails before any HTTP response exists (BULGU-10).
+ */
+class UntrustedCertificateException(val spkiPin: String, cause: Throwable) :
+    CertificateException("untrusted certificate $spkiPin", cause)
 
 enum class ConnectionState { DISCONNECTED, CONNECTING, CONNECTED }
 
@@ -131,21 +143,14 @@ class WebSocketClient(
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             if (active) {
-                val peerCert = response?.handshake?.peerCertificates?.firstOrNull()
-                when (t) {
-                    is SSLPeerUnverifiedException -> {
-                        if (peerCert != null) {
-                            val hash = computeSpkiPin(peerCert)
-                            _messages.tryEmit(WsMessage.CertUntrusted(hash, null))
-                        }
-                    }
-                    is SSLHandshakeException -> {
-                        if (peerCert != null) {
-                            val hash = computeSpkiPin(peerCert)
-                            _messages.tryEmit(WsMessage.CertUntrusted(hash, null))
-                        }
-                    }
-                }
+                // BULGU-10: the reporting trust manager (defaultClient) wraps the
+                // server's SPKI pin as UntrustedCertificateException in the cause
+                // chain. Walk the chain so CertUntrusted fires even when response
+                // is null (TLS handshake failed before any HTTP response).
+                generateSequence(t) { it.cause }
+                    .filterIsInstance<UntrustedCertificateException>()
+                    .firstOrNull()
+                    ?.let { _messages.tryEmit(WsMessage.CertUntrusted(it.spkiPin, null)) }
                 _messages.tryEmit(WsMessage.ParseFailure("socket", t.message ?: "socket failure", error = AppError.SocketFailure))
                 _connectionState.value = ConnectionState.DISCONNECTED
             }
@@ -185,24 +190,60 @@ class WebSocketClient(
         /**
          * Compute SPKI pin in the format OkHttp expects: sha256/<Base64-of-SPKI-SHA256>
          */
-        fun computeSpkiPin(cert: java.security.cert.Certificate): String {
+        /**
+         * Compute SPKI pin in the format OkHttp expects: sha256/<Base64-of-SPKI-SHA256>.
+         *
+         * `encodeBase64` defaults to Android's Base64 (available on every API level). Plain-JVM unit
+         * tests inject `java.util.Base64` because `android.util.Base64` is not mocked there.
+         */
+        fun computeSpkiPin(
+            cert: java.security.cert.Certificate,
+            encodeBase64: (ByteArray) -> String = ::encodeSpkiBase64,
+        ): String {
             val x509 = cert as X509Certificate
             val subjectPublicKeyInfo = x509.publicKey.encoded
             val spkiSha256 = MessageDigest.getInstance("SHA-256").digest(subjectPublicKeyInfo)
-            return "sha256/" + Base64.encodeToString(spkiSha256, Base64.NO_WRAP)
+            return "sha256/" + encodeBase64(spkiSha256)
         }
 
-        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+        private fun encodeSpkiBase64(bytes: ByteArray): String =
+            Base64.encodeToString(bytes, Base64.NO_WRAP)
+
+        private fun baseClient(): OkHttpClient.Builder = OkHttpClient.Builder()
             .pingInterval(15, TimeUnit.SECONDS)
             .connectTimeout(5, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS)
-            .build()
+
+        /**
+         * Default client. Wraps the system X509TrustManager so a handshake
+         * failure against an untrusted certificate still surfaces the server's
+         * SPKI pin: the reporting trust manager rethrows validation failures as
+         * UntrustedCertificateException(computeSpkiPin(chain[0])), which onFailure
+         * turns into WsMessage.CertUntrusted regardless of response (BULGU-10).
+         */
+        fun defaultClient(): OkHttpClient {
+            val factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+            factory.init(null as KeyStore?)
+            val system = factory.trustManagers.filterIsInstance<X509TrustManager>().first()
+            val reporting = object : X509TrustManager by system {
+                override fun checkServerTrusted(chain: Array<out X509Certificate>, authType: String) {
+                    try {
+                        system.checkServerTrusted(chain, authType) // system validation unchanged
+                    } catch (e: CertificateException) {
+                        throw UntrustedCertificateException(computeSpkiPin(chain[0]), e)
+                    }
+                }
+            }
+            val ssl = SSLContext.getInstance("TLS").apply { init(null, arrayOf<TrustManager>(reporting), null) }
+            return baseClient().sslSocketFactory(ssl.socketFactory, reporting).build()
+        }
 
         /**
          * Build a client that trusts only a specific certificate identified by its
          * SPKI pin (sha256/<Base64>). Uses a custom TrustManager that validates
          * the server cert matches the pinned hash, instead of CertificatePinner
-         * which doesn't work with self-signed certificates.
+         * which doesn't work with self-signed certificates. Built on baseClient()
+         * (no pin baked at build time — the pin decision lives in this trust manager).
          */
         fun buildTrustedClient(spkiPin: String): OkHttpClient {
             val trustManager = object : X509TrustManager {
@@ -231,7 +272,7 @@ class WebSocketClient(
                 init(null, arrayOf<TrustManager>(trustManager), null)
             }
 
-            return defaultClient().newBuilder()
+            return baseClient()
                 .sslSocketFactory(sslContext.socketFactory, trustManager)
                 .hostnameVerifier { _, _ -> true } // SPKI pin provides auth; skip hostname check
                 .build()
