@@ -266,11 +266,11 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
     fun connectViaQr(payload: QrPayload.Result) {
         when (val match = matchServer(settings.value.servers, payload)) {
             is QrMatch.Existing -> {
-                // Persist the QR token so a re-scan of a known server (same ip:port, new token)
-                // updates the stored credential instead of being discarded. A token change alters
-                // connSignature, so planConnections disconnects/reconnects the active link with it.
-                viewModelScope.launch { settingsStore.updateServerToken(match.serverId, payload.token) }
-                setActiveServer(match.serverId)
+                // Persist the QR token and activate the server so a re-scan of a known server
+                // (same ip:port, new token) updates the stored credential instead of being discarded.
+                // A token change alters connSignature, so planConnections disconnects/reconnects
+                // the active link with it. VM-side activation stays with Task 7/12 ownership.
+                viewModelScope.launch { persistQrReconnect(settingsStore, match.serverId, payload.token) }
             }
             is QrMatch.New -> addServer(match.config)
         }
@@ -394,4 +394,14 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
             _customBackgroundBitmap.value = bitmap
         }
     }
+}
+
+/**
+ * Persistence seam for a QR re-scan of an already-known server: replaces the stored token with the
+ * QR's token and marks the server active. No ViewModel/Android dependencies, so it can be covered
+ * by a plain JVM SettingsStore test (no Robolectric needed).
+ */
+suspend fun persistQrReconnect(store: SettingsStore, serverId: String, token: String) {
+    store.updateServerToken(serverId, token)
+    store.setActiveServerId(serverId)
 }

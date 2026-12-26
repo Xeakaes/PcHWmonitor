@@ -260,6 +260,31 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun persistQrReconnect_persistsQrTokenAndActivatesServer_leavesOtherRowsUntouched() = runTest {
+        val handle = store(tmpDir())
+        val a = ServerConfig(id = "a", name = "A", ip = "10.0.0.1", port = 9000, token = "old-token")
+        val b = ServerConfig(id = "b", name = "B", ip = "10.0.0.2", port = 9001, token = "tok-b")
+        handle.store.addServer(a)
+        handle.store.addServer(b)
+
+        persistQrReconnect(handle.store, "a", "qr-token")
+
+        val s = handle.store.settings.first()
+        val rowA = s.servers.first { it.id == "a" }
+        assertEquals("qr-token", rowA.token)
+        assertEquals("10.0.0.1", rowA.ip)
+        assertEquals(9000, rowA.port)
+        assertEquals("A", rowA.name)
+        val rowB = s.servers.first { it.id == "b" }
+        assertEquals("tok-b", rowB.token)
+        assertEquals("B", rowB.name)
+        assertEquals("10.0.0.2", rowB.ip)
+        assertEquals(9001, rowB.port)
+        assertEquals("a", s.activeServerId)
+        handle.close()
+    }
+
+    @Test
     fun updateServerConnection_hostnameSetsUseTls_andClearLeavesIt() = runTest {
         val handle = store(tmpDir())
         handle.store.addServer(ServerConfig(id = "a", name = "A", ip = "10.0.0.1", port = 9000, useTls = false))
