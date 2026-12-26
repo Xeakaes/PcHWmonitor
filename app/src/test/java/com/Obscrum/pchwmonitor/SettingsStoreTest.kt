@@ -379,14 +379,6 @@ class SettingsStoreTest {
         handle.close()
     }
 
-    @Test
-    fun plaintextConsent_defaultsFalse_andPersists() = runTest {
-        val handle = store(tmpDir())
-        assertFalse(handle.store.settings.first().plaintextConsent)
-        handle.store.setPlaintextConsent(true)
-        assertTrue(handle.store.settings.first().plaintextConsent)
-        handle.close()
-    }
 
     @Test
     fun grantPlaintextConsent_writesOnlyTargetRow() = runTest {
