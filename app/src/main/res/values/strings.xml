@@ -167,6 +167,7 @@
     <string name="err_invalid_port">Port must be a number between 1 and 65535</string>
     <string name="err_invalid_hostname">Hostname could not be parsed</string>
     <string name="err_duplicate_name">A server with this name already exists</string>
+    <string name="server_save_failed">Couldn\'t save — the stored server list couldn\'t be read. No changes were made.</string>
     <string name="default_server_name">PC</string>
     <string name="notif_cpu_usage">CPU: %1$.0f%%</string>
     <string name="notif_cpu_temp">CPU: %1$.0f°C</string>

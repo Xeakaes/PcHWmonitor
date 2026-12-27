@@ -165,6 +165,7 @@
     <string name="err_empty_ip">请输入服务器地址</string>
     <string name="err_invalid_port">端口必须是 1 到 65535 之间的数字</string>
     <string name="err_duplicate_name">已存在同名服务器</string>
+    <string name="server_save_failed">Couldn\'t save — the stored server list couldn\'t be read. No changes were made.</string>
     <string name="default_server_name">电脑</string>
     <string name="notif_cpu_usage">CPU: %1$.0f%%</string>
     <string name="notif_cpu_temp">CPU: %1$.0f°C</string>

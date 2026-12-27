@@ -36,6 +36,9 @@ class ServerEditViewModel(
     private val _isSaving = MutableStateFlow(false)
     val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
 
+    private val _saveFailed = MutableStateFlow(false)
+    val saveFailed: StateFlow<Boolean> = _saveFailed.asStateFlow()
+
     val isNew: Boolean = serverId == null
 
     private var prefilled = false
@@ -69,6 +72,7 @@ class ServerEditViewModel(
         if (_isSaving.value) return false
         _isSaving.value = true
         try {
+            _saveFailed.value = false
             val portNumber = port.value.toIntOrNull()
             val effectiveName = name.value.trim().ifBlank { defaultName }
             val trimmedIp = ip.value.trim()
@@ -118,8 +122,13 @@ class ServerEditViewModel(
                     useTls = tls,
                 )
             }
-            if (result.isSuccess) name.value = effectiveName
-            return result.isSuccess
+            if (result.isSuccess) {
+                name.value = effectiveName
+                _saveFailed.value = false
+                return true
+            }
+            _saveFailed.value = true
+            return false
         } finally {
             _isSaving.value = false
         }

@@ -3,6 +3,8 @@ package com.Obscrum.pchwmonitor
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import com.Obscrum.pchwmonitor.data.IssueCode
 import com.Obscrum.pchwmonitor.data.IssueSeverity
 import com.Obscrum.pchwmonitor.data.ServerConfig
@@ -99,6 +101,44 @@ class ServerEditViewModelTest {
         assertTrue(issues.any { it.code == IssueCode.EMPTY_IP && it.severity == IssueSeverity.ERROR })
         assertTrue(issues.any { it.code == IssueCode.INVALID_PORT && it.severity == IssueSeverity.ERROR })
         assertTrue(handle.store.settings.first().servers.isEmpty())
+        handle.close()
+    }
+
+    @Test
+    fun save_corruptServersJson_returnsFalseAndSignalsSaveFailed() = runTest {
+        val handle = store(tmpDir())
+        val key = stringPreferencesKey("servers_json")
+        handle.dataStore.edit { it[key] = "{not-json" }
+        val vm = ServerEditViewModel(handle.store, serverId = null)
+        vm.port.first { it == "8765" }
+        vm.name.value = "PC"
+        vm.ip.value = "10.0.0.1"
+
+        assertFalse(vm.save())
+        assertTrue(vm.saveFailed.value)
+
+        // Nothing written: corrupt raw value preserved, no server added.
+        assertEquals("{not-json", handle.dataStore.data.first()[key])
+        assertTrue(handle.store.settings.first().servers.isEmpty())
+        handle.close()
+    }
+
+    @Test
+    fun save_failedThenSucceeds_resetsSaveFailed() = runTest {
+        val handle = store(tmpDir())
+        val key = stringPreferencesKey("servers_json")
+        handle.dataStore.edit { it[key] = "{not-json" }
+        val vm = ServerEditViewModel(handle.store, serverId = null)
+        vm.port.first { it == "8765" }
+        vm.name.value = "PC"
+        vm.ip.value = "10.0.0.1"
+
+        assertFalse(vm.save())
+        assertTrue(vm.saveFailed.value)
+
+        handle.dataStore.edit { it.remove(key) }
+        assertTrue(vm.save())
+        assertFalse(vm.saveFailed.value)
         handle.close()
     }
 

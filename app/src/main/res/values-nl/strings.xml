@@ -165,6 +165,7 @@
     <string name="err_empty_ip">Serveradres is verplicht</string>
     <string name="err_invalid_port">De poort moet een getal tussen 1 en 65535 zijn</string>
     <string name="err_duplicate_name">Er bestaat al een server met deze naam</string>
+    <string name="server_save_failed">Couldn\'t save — the stored server list couldn\'t be read. No changes were made.</string>
     <string name="default_server_name">PC</string>
     <string name="notif_cpu_usage">CPU: %1$.0f%%</string>
     <string name="notif_cpu_temp">CPU: %1$.0f°C</string>

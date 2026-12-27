@@ -165,6 +165,7 @@
     <string name="err_empty_ip">請輸入伺服器位址</string>
     <string name="err_invalid_port">連接埠必須是 1 到 65535 之間的數字</string>
     <string name="err_duplicate_name">已存在相同名稱的伺服器</string>
+    <string name="server_save_failed">Couldn\'t save — the stored server list couldn\'t be read. No changes were made.</string>
     <string name="default_server_name">電腦</string>
     <string name="notif_cpu_usage">CPU: %1$.0f%%</string>
     <string name="notif_cpu_temp">CPU: %1$.0f°C</string>

@@ -165,6 +165,7 @@
     <string name="err_empty_ip">Adres serwera jest wymagany</string>
     <string name="err_invalid_port">Port musi być liczbą od 1 do 65535</string>
     <string name="err_duplicate_name">Serwer o tej nazwie już istnieje</string>
+    <string name="server_save_failed">Couldn\'t save — the stored server list couldn\'t be read. No changes were made.</string>
     <string name="default_server_name">PC</string>
     <string name="notif_cpu_usage">CPU: %1$.0f%%</string>
     <string name="notif_cpu_temp">CPU: %1$.0f°C</string>

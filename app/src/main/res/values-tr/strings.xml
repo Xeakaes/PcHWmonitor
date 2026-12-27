@@ -165,6 +165,7 @@
     <string name="err_empty_ip">Sunucu adresi gerekli</string>
     <string name="err_invalid_port">Port 1 ile 65535 arasında bir sayı olmalıdır</string>
     <string name="err_duplicate_name">Bu adda bir sunucu zaten var</string>
+    <string name="server_save_failed">Kaydedilemedi — kayıtlı sunucu listesi okunamadı. Hiçbir değişiklik yapılmadı.</string>
     <string name="default_server_name">PC</string>
     <string name="notif_cpu_usage">CPU: %1$.0f%%</string>
     <string name="notif_cpu_temp">CPU: %1$.0f°C</string>

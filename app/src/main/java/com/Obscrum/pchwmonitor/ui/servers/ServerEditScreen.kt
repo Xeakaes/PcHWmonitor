@@ -60,6 +60,7 @@ fun ServerEditScreen(
     val useTls by viewModel.useTls.collectAsState()
     val issues by viewModel.issues.collectAsState()
     val isSaving by viewModel.isSaving.collectAsState()
+    val saveFailed by viewModel.saveFailed.collectAsState()
     val scope = rememberCoroutineScope()
 
     val defaultServerName = stringResource(R.string.default_server_name)
@@ -219,6 +220,14 @@ fun ServerEditScreen(
                 )
             }
             Spacer(modifier = Modifier.height(20.dp))
+            if (saveFailed) {
+                Text(
+                    text = stringResource(R.string.server_save_failed),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
