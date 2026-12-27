@@ -9,8 +9,16 @@ set -euo pipefail
 CLOUDFLARED_LINUX_VERSION="${CLOUDFLARED_LINUX_VERSION:-2026.9.3}"
 CLOUDFLARED_LINUX_SHA256="${CLOUDFLARED_LINUX_SHA256:-77e26d8d900e0b8469f416239d14b5f296525fdf79fee6f511ef55609e3fbac2}"
 
-PY=python
-if [[ -x server/.venv/bin/python ]]; then PY=server/.venv/bin/python; fi
+PY=python3
+if [[ -x server/.venv/bin/python ]]; then
+  PY=server/.venv/bin/python
+elif ! "$PY" -m venv --help >/dev/null 2>&1; then
+  echo "ERROR: python3-venv is required to build PcHwMonitor" >&2
+  exit 1
+else
+  python3 -m venv server/.venv
+  PY=server/.venv/bin/python
+fi
 
 VENDOR=server/vendor
 CLOUDFLARED="$VENDOR/cloudflared-linux-amd64"
@@ -50,4 +58,4 @@ chmod +x "$CLOUDFLARED"
 "$PY" -m pip install --upgrade pip
 "$PY" -m pip install pyinstaller
 
-"$PY" -m PyInstaller --onefile --name PcHwMonitor --hidden-import psutil --hidden-import pystray --hidden-import PIL server/main.py
+"$PY" -m PyInstaller --onefile --name PcHwMonitor --hidden-import psutil --hidden-import pystray --hidden-import PIL --hidden-import qrcode --hidden-import gi --hidden-import tkinter server/main.py

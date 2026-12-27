@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=PC HW Monitor
+Comment=PC hardware monitoring server
+Exec=/usr/bin/PcHwMonitor
+Icon=pchwmonitor
+Terminal=false
+Type=Application
+Categories=System;Monitor;

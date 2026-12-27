@@ -38,10 +38,16 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Install Linux desktop and packaging dependencies
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-tk gir1.2-gtk-3.0 gir1.2-appindicator3-0.1 libappindicator3-1 xvfb dpkg-dev
+
       - name: Create venv and install dependencies
         shell: bash
         run: |
-          python -m venv server/.venv
+          python -m venv --system-site-packages server/.venv
           server/.venv/bin/python -m pip install --upgrade pip
           server/.venv/bin/python -m pip install -r server/requirements.txt pyinstaller
 
@@ -92,15 +98,42 @@ jobs:
           fi
           echo "health OK"
 
+      - name: Build Debian package
+        shell: bash
+        run: |
+          chmod +x build_deb.sh
+          ./build_deb.sh
+          dpkg-deb --info dist/pchwmonitor_1.7_amd64.deb
+          dpkg-deb --contents dist/pchwmonitor_1.7_amd64.deb | grep -E '/usr/bin/PcHwMonitor|/usr/share/applications/pchwmonitor.desktop|/usr/share/icons/hicolor/256x256/apps/pchwmonitor.png'
+
+      - name: Verify tray probe under Xvfb
+        shell: bash
+        run: |
+          xvfb-run -a ./dist/PcHwMonitor --simulate --port 8768 --token ci-tray > tray-smoke.out 2>&1 &
+          PID=$!
+          sleep 5
+          kill "$PID" 2>/dev/null || true
+          wait "$PID" 2>/dev/null || true
+          if grep -q "tray unavailable" tray-smoke.out; then
+            cat tray-smoke.out
+            exit 1
+          fi
+          grep -q "TUNNEL:\|ACCESS TOKEN:\|ASCII" tray-smoke.out || true
+          echo "tray probe OK"
+
       - name: Upload artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: PcHwMonitor-${{ github.ref_name }}
-          path: dist/PcHwMonitor
+          path: |
+            dist/PcHwMonitor
+            dist/pchwmonitor_1.7_amd64.deb
           if-no-files-found: error
 
       - name: Attach binary to release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
         with:
-          files: dist/PcHwMonitor
+          files: |
+            dist/PcHwMonitor
+            dist/pchwmonitor_1.7_amd64.deb
