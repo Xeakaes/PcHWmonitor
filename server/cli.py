@@ -11,11 +11,31 @@ from typing import Callable
 
 from app import _run_forever, build_app
 from control import NotSupportedError, send_command, start_control_server
-from tray import _run_with_tray, try_run_tray
+from tray import _run_with_tray, connection_payload, try_run_tray
 from tunnel import TunnelManager, default_config_dir
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("pchw.cli")
+
+import qrcode
+
+
+def print_startup_banner(token: str, scheme: str, ssl_enabled: bool, tunnel_url: str | None, port: int) -> None:
+    """Print terminal connection details, plus an ASCII QR when qrcode can render it."""
+    print(f"\n{'='*50}")
+    try:
+        qr = qrcode.QRCode(box_size=1, border=2)
+        qr.add_data(connection_payload(port, token, tunnel_url))
+        qr.make(fit=True)
+        qr.print_ascii(tty=False)
+    except Exception as exc:
+        logger.warning("ASCII QR could not be rendered: %s", exc)
+    print("  Scan with the app (Fill via QR)")
+    print(f"  ACCESS TOKEN: {token}")
+    print("  Enter this in the Android app's Access Key field")
+    if ssl_enabled:
+        print(f"  SSL: enabled ({scheme}://)")
+    print(f"{'='*50}\n")
 
 
 def _redirect_noconsole_streams() -> None:
@@ -246,11 +266,13 @@ def main() -> None:
 
         if not use_tray:
             scheme = "wss" if ssl_cert else "ws"
-            print(f"\n{'='*50}")
-            print(f"  ACCESS TOKEN: {token}")
-            print(f"  Enter this in the Android app's Access Key field")
-            if ssl_cert:
-                print(f"  SSL: enabled ({scheme}://)")
+            print_startup_banner(
+                token,
+                scheme,
+                bool(ssl_cert),
+                manager.url,
+                args.port,
+            )
             if manager.url:
                 print(f"  TUNNEL: {manager.url}")
             elif args.tunnel is not None:

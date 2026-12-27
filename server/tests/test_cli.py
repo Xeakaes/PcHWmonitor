@@ -11,6 +11,53 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from cli import load_or_create_token  # noqa: E402
 
 
+def test_print_startup_banner_contains_qr_and_connection_info(monkeypatch, capsys):
+    import cli
+
+    monkeypatch.setattr(cli, "connection_payload", lambda port, token, tunnel_url: "pchw://connect?ip=192.168.1.50&port=8765&token=secret")
+
+    class _Qr:
+        def add_data(self, payload):
+            assert payload == "pchw://connect?ip=192.168.1.50&port=8765&token=secret"
+
+        def make(self, fit=True):
+            pass
+
+        def print_ascii(self, tty=False, invert=False):
+            assert tty is False
+            print("ASCII-QR")
+
+    monkeypatch.setattr(cli.qrcode, "QRCode", lambda **kwargs: _Qr())
+
+    cli.print_startup_banner("secret", "ws", False, None, 8765)
+
+    output = capsys.readouterr().out
+    assert "ASCII-QR" in output
+    assert "ACCESS TOKEN: secret" in output
+    assert "Enter this in the Android app's Access Key field" in output
+
+
+def test_qr_render_failure_keeps_server_banner(monkeypatch, capsys):
+    import cli
+
+    monkeypatch.setattr(cli, "connection_payload", lambda port, token, tunnel_url: "pchw://connect?ip=192.168.1.50&port=8765&token=secret")
+
+    class _BrokenQr:
+        def add_data(self, payload):
+            return None
+
+        def make(self, fit=True):
+            raise RuntimeError("no display")
+
+    monkeypatch.setattr(cli.qrcode, "QRCode", lambda **kwargs: _BrokenQr())
+
+    cli.print_startup_banner("secret", "wss", True, "https://example.trycloudflare.com", 8765)
+
+    output = capsys.readouterr().out
+    assert "ACCESS TOKEN: secret" in output
+    assert "SSL: enabled (wss://)" in output
+
+
 def test_token_persists_across_calls(tmp_path):
     first = load_or_create_token(tmp_path)
     second = load_or_create_token(tmp_path)
