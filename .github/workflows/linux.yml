@@ -42,7 +42,7 @@ jobs:
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-tk gir1.2-gtk-3.0 gir1.2-appindicator3-0.1 libappindicator3-1 xvfb dpkg-dev
+          sudo apt-get install -y python3-tk gir1.2-gtk-3.0 gir1.2-appindicator3-0.1 gir1.2-ayatanaappindicator3-0.1 libayatana-appindicator3-1 xvfb dpkg-dev
 
       - name: Create venv and install dependencies
         shell: bash

@@ -28,7 +28,7 @@ Version: $VERSION
 Section: utils
 Priority: optional
 Architecture: $ARCH
-Depends: libgtk-3-0, gir1.2-gtk-3.0
+Depends: libgtk-3-0, gir1.2-gtk-3.0, gir1.2-ayatanaappindicator3-0.1, libayatana-appindicator3-1
 Maintainer: Obscrum <kaanturan4206@gmail.com>
 Description: PC HW Monitor hardware monitoring server
  PC HW Monitor exposes PC hardware metrics to the Android app and
