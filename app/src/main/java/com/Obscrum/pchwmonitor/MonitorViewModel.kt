@@ -100,6 +100,10 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
     // Track collect jobs to cancel on server switch
     private val activeCollectJobs = mutableListOf<Job>()
 
+    // Servers still waiting for a plaintext consent answer; the dialog shows one at a time.
+    // Must stay above init: applyPlan can run while the constructor is still executing.
+    private val consentQueue = LinkedHashMap<String, ServerConfig>()
+
     // Multi-PC state
     private val _controllers = mutableMapOf<String, MonitorController>()
     private val controllerPins = mutableMapOf<String, String?>()
@@ -173,9 +177,6 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
         }
         ProcessLifecycleOwner.get().lifecycle.addObserver(lifecycleHandler)
     }
-
-    // Servers still waiting for a plaintext consent answer; the dialog shows one at a time.
-    private val consentQueue = LinkedHashMap<String, ServerConfig>()
 
     private fun publishNextConsent() {
         _pendingPlaintextConsent.value =
