@@ -48,14 +48,20 @@ is the design default, §9.1):
 KS=/home/xeakaes/PcHWmonitor-keystore
 apksigner sign \
   --ks $KS/release-2027.keystore --ks-key-alias <new-key-alias> \
-  --ks-pass file:$KS/release-2027.password --key-pass file:$KS/release-2027.password \
+  --ks-pass file:$KS/release-2027.password \
   --next-signer \
   --ks $KS/release.keystore --ks-key-alias <old-key-alias> \
-  --ks-pass file:<old-keystore-password-file> --key-pass file:<old-key-password-file> \
+  --ks-pass file:<old-keystore-password-file> \
   --lineage $KS/lineage.p12.bin \
   --rotation-min-sdk-version 28 \
   app/build/outputs/apk/release/app-release.apk
 ```
+
+`--key-pass` is intentionally omitted: the key password equals the keystore
+password in both keystores, and pointing `--ks-pass` and `--key-pass` at the
+same file makes apksigner read it twice ("end of file reached"). If the key
+password ever differs, put the keystore password on line 1 and the key
+password on line 2 of the file, or use `--key-pass pass:`.
 
 `apksigner sign` strips pre-existing signatures, so running it over the
 Gradle-signed APK replaces it with the dual-signed APK. `apksigner` is at
@@ -65,11 +71,25 @@ Gradle-signed APK replaces it with the dual-signed APK. `apksigner` is at
 
 ### Lineage verification (before uploading anything)
 
+Rotation signs each scheme block with a different key, so a single
+`--print-certs` only prints the highest scheme (v3.0 → NEW). Verify the two
+ranges separately — both must exit 0:
+
 ```bash
-# fresh dual-signed APK: expect two signers (old + new). `--print-certs` prints
-# signers only — it does not print the lineage entry (the lineage is what made
-# the dual-sign possible, verified by the build step).
-apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
+# API 24–27 devices: expect V2 = OLD cert (the bridge for installed 1.6.x)
+apksigner verify --print-certs --min-sdk-version 24 --max-sdk-version 27 \
+  app/build/outputs/apk/release/app-release.apk
+# → V2 Signer: certificate SHA-256 digest: 1cf24a4e…14f23
+
+# API 28+ devices: expect V3.0 = NEW cert (rotated key)
+apksigner verify --print-certs --min-sdk-version 28 \
+  app/build/outputs/apk/release/app-release.apk
+# → V3.0 Signer: certificate SHA-256 digest: ada647f3…7923fd
+```
+
+("Number of signers: 1" in a default verify is EXPECTED for a rotation-signed
+APK — each block carries one signer. An `unknown APK signature scheme ID: 3`
+warning in the 24–27 run is also expected: that range does not know v3.)
 
 # previous release signed with the old key only: download
 # PcHwMonitor-v1.6.4.apk from the v1.6.4 GitHub release assets (tag v1.6.4
@@ -82,7 +102,7 @@ keytool -printcert -file /home/xeakaes/PcHWmonitor-keystore/upload_certificate.p
 ```
 
 `keytool` is at `/home/xeakaes/jdk21/bin/keytool`. If the fresh APK does not
-show both signers, or its new-signer cert does not match
+show OLD on 24–27 and NEW on 28+, or its new-signer cert does not match
 `upload_certificate.pem`, do not upload — the chain is broken.
 
 ## 3. Play AAB — new key only
