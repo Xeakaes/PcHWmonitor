@@ -47,6 +47,14 @@ android {
         }
     }
 
+    // Unit tests run on plain JVM: android.util.Log is only called on the
+    // unexpected-write path (kept strictly off the expected decode-abort path),
+    // but existing tests drive validation failures into it, so let stubs
+    // return defaults instead of throwing "not mocked".
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
     buildTypes {
         release {
             optimization {

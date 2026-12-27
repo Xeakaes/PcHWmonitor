@@ -1,5 +1,6 @@
 package com.Obscrum.pchwmonitor.data
 
+import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
@@ -10,8 +11,27 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import com.Obscrum.pchwmonitor.ui.dashboard.DashboardLayout
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+
+private const val TAG = "SettingsStore"
+
+/** True only for the kotlinx-serialization decode failure that
+ *  `decodeServersForUpdate.getOrThrow()` rethrows — expected, surfaced as a
+ *  plain `Result.failure` with no diagnostic noise. Everything else
+ *  (IOException, DataStore corruption of another kind) is unexpected. */
+internal fun isExpectedStoreFailure(t: Throwable): Boolean = t is SerializationException
+
+/** Runs a settings write, classifying the caught failure: expected decode aborts
+ *  become a silent `Result.failure`; anything unexpected is logged first so a
+ *  real storage error is never swallowed without a diagnostic trail. */
+private suspend fun <T> runStoreWrite(block: suspend () -> T): Result<T> =
+    runCatching { block() }.onFailure { exception ->
+        if (!isExpectedStoreFailure(exception)) {
+            Log.e(TAG, "Unexpected settings storage failure", exception)
+        }
+    }
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
@@ -218,7 +238,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         }
     }
 
-    suspend fun addServer(server: ServerConfig): Result<Unit> = runCatching {
+    suspend fun addServer(server: ServerConfig): Result<Unit> = runStoreWrite {
         dataStore.edit { prefs ->
             val current = decodeServersForUpdate(prefs)
             val issues = ServerValidator.validate(
@@ -240,7 +260,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
 
     suspend fun removeServer(id: String) {
         // Strict decode: an unreadable servers_json aborts the edit instead of wiping the list.
-        runCatching {
+        runStoreWrite {
             dataStore.edit { prefs ->
                 val current = decodeServersForUpdate(prefs)
                 val updated = current.filter { it.id != id }
@@ -256,7 +276,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
     }
 
     suspend fun updateServerCertHash(id: String, certHash: String) {
-        runCatching {
+        runStoreWrite {
             dataStore.edit { prefs ->
                 val current = decodeServersForUpdate(prefs)
                 val updated = current.map { if (it.id == id) it.copy(trustedCertHash = certHash, useTls = true) else it }
@@ -266,7 +286,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
     }
 
     suspend fun updateServerToken(id: String, token: String) {
-        runCatching {
+        runStoreWrite {
             dataStore.edit { prefs ->
                 val current = decodeServersForUpdate(prefs)
                 val updated = current.map { if (it.id == id) it.copy(token = token) else it }
@@ -278,7 +298,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
     /** Grants plaintext consent for a single server row. Consent lives on the row, so
      * removing the server (removeServer) drops the consent with it. */
     suspend fun grantPlaintextConsent(id: String) {
-        runCatching {
+        runStoreWrite {
             dataStore.edit { prefs ->
                 val current = decodeServersForUpdate(prefs)
                 val updated = current.map { if (it.id == id) it.copy(plaintextConsent = true) else it }
@@ -295,7 +315,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         token: String?,
         hostname: String?,
         useTls: Boolean,
-    ): Result<Unit> = runCatching {
+    ): Result<Unit> = runStoreWrite {
         dataStore.edit { prefs ->
             val current = decodeServersForUpdate(prefs)
             val issues = ServerValidator.validate(

@@ -10,7 +10,10 @@ import com.Obscrum.pchwmonitor.data.AppSettings
 import com.Obscrum.pchwmonitor.data.ServerConfig
 import com.Obscrum.pchwmonitor.data.SettingsStore
 import com.Obscrum.pchwmonitor.data.ThemeMode
+import com.Obscrum.pchwmonitor.data.isExpectedStoreFailure
 import com.Obscrum.pchwmonitor.ui.dashboard.DashboardLayout
+import kotlinx.serialization.SerializationException
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -473,6 +476,15 @@ class SettingsStoreTest {
         val raw = handle.dataStore.data.first()[stringPreferencesKey("servers_json")]
         assertNull(raw)                                  // untouched — no migration write
         assertTrue(handle.store.settings.first().servers.isEmpty())
+        handle.close()
+    }
+
+    @Test
+    fun isExpectedStoreFailure_serializationExceptionExpected_ioAndRuntimeUnexpected() = runTest {
+        val handle = store(tmpDir())
+        assertTrue(isExpectedStoreFailure(SerializationException("corrupt servers_json")))
+        assertFalse(isExpectedStoreFailure(IOException("disk error")))
+        assertFalse(isExpectedStoreFailure(RuntimeException("boom")))
         handle.close()
     }
 }
