@@ -118,7 +118,7 @@ filing, per design §4. Nothing from this repo is filed automatically.
 - [ ] Version bump committed as `chore:` (step 1).
 - [ ] Android gate green:
       `JAVA_HOME=/home/xeakaes/jdk21 ./gradlew :app:testDebugUnitTest :app:lintDebug`
-      → 188 tests green, 0 errors, ≤14 warnings.
+      → 191 tests green, 0 errors, ≤14 warnings.
 - [ ] Server gate green:
       `cd server && .venv/bin/python -m pytest tests -q`
       → 142 passed, 1 skipped.
