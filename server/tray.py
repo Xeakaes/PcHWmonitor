@@ -455,7 +455,14 @@ def _run_with_tray(
     )
     thread.start()
     tunnel = tunnel_manager if tunnel_manager is not None else TunnelManager()
-    _run_tray(stop_event, token=app.state.token, port=port, tunnel=tunnel, tls=bool(ssl_cert))
+    try:
+        _run_tray(stop_event, token=app.state.token, port=port, tunnel=tunnel, tls=bool(ssl_cert))
+    except Exception:
+        # Free the port so the headless fallback in cli.py can bind it again.
+        stop_event.set()
+        thread.join(timeout=5)
+        stop_event.clear()
+        raise
     tunnel.stop()
     thread.join(timeout=5)
     if app.state.fps_adapter is not None:

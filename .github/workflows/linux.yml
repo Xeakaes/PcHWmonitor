@@ -24,7 +24,7 @@ env:
 jobs:
   linux:
     name: Build PcHwMonitor (Linux)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
       contents: write
@@ -33,21 +33,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Python 3.11
-        uses: actions/setup-python@8549b9f8f590ad24eab7482f36f6e1e24d34597b # v6.2.0
-        with:
-          python-version: "3.11"
-
       - name: Install Linux desktop and packaging dependencies
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-tk gir1.2-gtk-3.0 gir1.2-appindicator3-0.1 gir1.2-ayatanaappindicator3-0.1 libayatana-appindicator3-1 xvfb dpkg-dev
+          sudo apt-get install -y python3-venv python3-tk python3-gi gir1.2-gtk-3.0 gir1.2-appindicator3-0.1 gir1.2-ayatanaappindicator3-0.1 libayatana-appindicator3-1 xvfb dpkg-dev
 
       - name: Create venv and install dependencies
         shell: bash
         run: |
-          python -m venv --system-site-packages server/.venv
+          # Must be the distro Python: apt's python3-gi is invisible to setup-python.
+          /usr/bin/python3 -m venv --system-site-packages server/.venv
           server/.venv/bin/python -m pip install --upgrade pip
           server/.venv/bin/python -m pip install -r server/requirements.txt pyinstaller
 
@@ -109,16 +105,20 @@ jobs:
       - name: Verify tray probe under Xvfb
         shell: bash
         run: |
-          xvfb-run -a ./dist/PcHwMonitor --simulate --port 8768 --token ci-tray > tray-smoke.out 2>&1 &
+          # No --simulate here: simulate mode skips the tray entirely.
+          xvfb-run -a ./dist/PcHwMonitor --port 8768 --token ci-tray > tray-smoke.out 2>&1 &
           PID=$!
-          sleep 5
+          sleep 10
+          if ! kill -0 "$PID" 2>/dev/null; then
+            cat tray-smoke.out
+            exit 1
+          fi
           kill "$PID" 2>/dev/null || true
           wait "$PID" 2>/dev/null || true
           if grep -q "tray unavailable" tray-smoke.out; then
             cat tray-smoke.out
             exit 1
           fi
-          grep -q "TUNNEL:\|ACCESS TOKEN:\|ASCII" tray-smoke.out || true
           echo "tray probe OK"
 
       - name: Upload artifact
