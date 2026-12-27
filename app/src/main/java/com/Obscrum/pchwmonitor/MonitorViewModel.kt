@@ -174,7 +174,16 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
         ProcessLifecycleOwner.get().lifecycle.addObserver(lifecycleHandler)
     }
 
+    // Servers still waiting for a plaintext consent answer; the dialog shows one at a time.
+    private val consentQueue = LinkedHashMap<String, ServerConfig>()
+
+    private fun publishNextConsent() {
+        _pendingPlaintextConsent.value =
+            consentQueue.entries.firstOrNull()?.let { PendingPlaintextConsent(it.key, it.value) }
+    }
+
     private fun applyPlan(plan: ConnectionPlan) {
+        (plan.dispose + plan.disconnect).forEach { consentQueue.remove(it) }
         plan.dispose.forEach { id ->
             _controllers.remove(id)?.dispose()
             connectedConfigs.remove(id)
@@ -185,9 +194,10 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
         }
         plan.connect.forEach { (id, cfg) ->
             if (requiresPlaintextConsent(cfg)) {
-                _pendingPlaintextConsent.value = PendingPlaintextConsent(id, cfg)
+                consentQueue[id] = cfg
                 return@forEach
             }
+            consentQueue.remove(id)
             ensureController(id, cfg).connect(
                 cfg.ip,
                 cfg.port,
@@ -197,6 +207,7 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
             )
             connectedConfigs[id] = cfg
         }
+        publishNextConsent()
     }
 
     private fun ensureController(id: String, cfg: ServerConfig): MonitorController {
@@ -276,7 +287,9 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun addServer(server: ServerConfig) {
-        viewModelScope.launch { settingsStore.addServer(server) }
+        viewModelScope.launch {
+            settingsStore.addServer(server).onFailure { _lastError.value = AppError.AddressInvalid }
+        }
     }
 
     fun removeServer(id: String) {
@@ -312,7 +325,8 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun confirmPlaintextConsent() {
         val pending = _pendingPlaintextConsent.value ?: return
-        _pendingPlaintextConsent.value = null
+        consentQueue.remove(pending.serverId)
+        publishNextConsent()
         viewModelScope.launch {
             settingsStore.grantPlaintextConsent(pending.serverId)
             ensureController(pending.serverId, pending.cfg).connect(
@@ -325,7 +339,10 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun dismissPlaintextConsent() { _pendingPlaintextConsent.value = null }
+    fun dismissPlaintextConsent() {
+        _pendingPlaintextConsent.value?.let { consentQueue.remove(it.serverId) }
+        publishNextConsent()
+    }
 
     fun dismissCertDialog() {
         _pendingCertHash.value = null

@@ -58,4 +58,4 @@ chmod +x "$CLOUDFLARED"
 "$PY" -m pip install --upgrade pip
 "$PY" -m pip install pyinstaller
 
-"$PY" -m PyInstaller --onefile --name PcHwMonitor --hidden-import psutil --hidden-import pystray --hidden-import PIL --hidden-import qrcode --hidden-import gi --hidden-import tkinter server/main.py
+"$PY" -m PyInstaller --onefile --name PcHwMonitor --hidden-import psutil --hidden-import pystray --hidden-import PIL --hidden-import qrcode --hidden-import gi --hidden-import tkinter --add-binary "$CLOUDFLARED:vendor" server/main.py

@@ -201,6 +201,10 @@ def build_app(
         # Reserve the attempt before authenticating so the cap trips before
         # ws.accept(); the reservation is refunded on successful auth.
         client_ip = ws.client.host if ws.client else "unknown"
+        # cloudflared connects from loopback, so without this every tunnel user
+        # shares one bucket. LAN peers cannot use the header to dodge the limit.
+        if client_ip in ("127.0.0.1", "::1"):
+            client_ip = ws.headers.get("cf-connecting-ip") or client_ip
         stamp = _reserve_attempt(client_ip)
         if stamp is None:
             logger.warning("rate limit: rejected connection from %s", client_ip)

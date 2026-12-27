@@ -84,6 +84,8 @@ class PresentMonFps:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
         except OSError:
@@ -96,18 +98,21 @@ class PresentMonFps:
     def _read(self) -> None:
         if self._proc is None or self._proc.stdout is None:
             return
-        header: list[str] | None = None
-        for raw in self._proc.stdout:
-            line = raw.lstrip("\ufeff").strip()
-            if header is None:
-                if "msbetweenpresents" in line.lower():
-                    header = line.split(",")
-                continue
-            parsed = parse_csv_line(header, line)
-            if parsed is not None:
-                self._entries.append((parsed[0], time.monotonic(), parsed[1]))
-        self._entries.clear()
-        self._stop.set()
+        try:
+            header: list[str] | None = None
+            for raw in self._proc.stdout:
+                line = raw.lstrip("\ufeff").strip()
+                if header is None:
+                    if "msbetweenpresents" in line.lower():
+                        header = line.split(",")
+                    continue
+                parsed = parse_csv_line(header, line)
+                if parsed is not None:
+                    self._entries.append((parsed[0], time.monotonic(), parsed[1]))
+        finally:
+            # Never leave a dead reader reporting stale FPS.
+            self._entries.clear()
+            self._stop.set()
 
     def sample(self) -> FpsInfo | None:
         if not self._entries or self._stop.is_set():

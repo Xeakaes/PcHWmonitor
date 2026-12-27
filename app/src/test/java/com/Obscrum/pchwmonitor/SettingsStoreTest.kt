@@ -288,6 +288,20 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun updateServerConnection_dropsPlaintextConsentWhenTargetChanges() = runTest {
+        val handle = store(tmpDir())
+        handle.store.addServer(ServerConfig(id = "a", name = "A", ip = "10.0.0.1", port = 9000, token = "tok"))
+        handle.store.grantPlaintextConsent("a")
+
+        handle.store.updateServerConnection("a", "Renamed", "10.0.0.1", 9000, "tok", null, false)
+        assertTrue(handle.store.settings.first().servers.single().plaintextConsent)
+
+        handle.store.updateServerConnection("a", "Renamed", "10.0.0.2", 9000, "tok", null, false)
+        assertTrue(!handle.store.settings.first().servers.single().plaintextConsent)
+        handle.close()
+    }
+
+    @Test
     fun updateServerConnection_writesPassedUseTls_andResetsWhenCleared() = runTest {
         val handle = store(tmpDir())
         handle.store.addServer(ServerConfig(id = "a", name = "A", ip = "10.0.0.1", port = 9000, useTls = false))

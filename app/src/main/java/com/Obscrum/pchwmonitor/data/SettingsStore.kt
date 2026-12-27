@@ -336,6 +336,9 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
                     token = token,
                     hostname = hostname?.takeIf { h -> h.isNotBlank() },
                     useTls = useTls,
+                    // Consent was given for one target; a new address must ask again.
+                    plaintextConsent = it.plaintextConsent && it.ip == ip && it.port == port &&
+                        it.hostname == hostname?.takeIf { h -> h.isNotBlank() },
                 ) else it
             }
             prefs[keyServersJson] = json.encodeToString(updated)

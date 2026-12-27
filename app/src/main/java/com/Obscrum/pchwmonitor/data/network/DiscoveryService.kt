@@ -81,10 +81,10 @@ class DiscoveryService(
     private var scanJob: Job? = null
 
     fun startScan(timeoutMs: Long = 5000L) {
-        if (_isScanning.value) return
+        // Claim the flag before launching so two quick calls cannot both start a scan.
+        if (!_isScanning.compareAndSet(false, true)) return
 
         scanJob = scope.launch(Dispatchers.IO) {
-            _isScanning.value = true
             _servers.value = emptyList()
 
             val discovered = mutableListOf<DiscoveredServer>()
