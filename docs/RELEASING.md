@@ -131,6 +131,9 @@ filing, per design §4. Nothing from this repo is filed automatically.
 - [ ] Findings 05 (AMD sensors) and 42 (route-dns "already exists"): ship with
       fixture-level evidence and a release-note caveat — no AMD hardware exists
       (user-confirmed).
+- [ ] Finding 031 (FGS 6-hour `onTimeout`): ships the timeout handler so Android
+      17+ does not crash the app; background monitoring pauses at 6 h and a
+      notification tells the user. FGS type change deferred to Play policy review.
 - [ ] `v*` tag pushed; CI-attached EXE + Linux binary checked on the release
       page; dual-signed APK attached by hand; release notes curated (caveat
       above included).

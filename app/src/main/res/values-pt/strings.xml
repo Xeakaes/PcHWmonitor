@@ -106,6 +106,7 @@
 <string name="notification_waiting_data">Aguardando dados…</string>
 <string name="notification_connecting">Conectando…</string>
 <string name="notification_disconnected">Desconectado</string>
+<string name="fgs_timeout_paused">Background monitoring paused after 6 hours. Reopen the app to resume.</string>
     <string name="qr_scan">Preencher via QR</string>
     <string name="custom_background">Fundo personalizado</string>
     <string name="custom_background_enable">Ativar fundo personalizado</string>

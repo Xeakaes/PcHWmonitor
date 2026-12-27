@@ -106,6 +106,7 @@
     <string name="notification_waiting_data">等待資料…</string>
     <string name="notification_connecting">連線中…</string>
     <string name="notification_disconnected">已中斷連線</string>
+    <string name="fgs_timeout_paused">Background monitoring paused after 6 hours. Reopen the app to resume.</string>
     <string name="qr_scan">掃碼填入</string>
     <string name="custom_background">自訂背景</string>
     <string name="custom_background_enable">啟用自訂背景</string>

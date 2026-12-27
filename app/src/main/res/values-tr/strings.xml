@@ -106,6 +106,7 @@
 <string name="notification_waiting_data">Veri bekleniyor…</string>
 <string name="notification_connecting">Bağlanıyor…</string>
 <string name="notification_disconnected">Bağlantı kesildi</string>
+<string name="fgs_timeout_paused">Arka plan izleme 6 saat sonra duraklatıldı. Devam etmek için uygulamayı yeniden açın.</string>
     <string name="qr_scan">QR ile doldur</string>
     <string name="custom_background">Özel arka plan</string>
     <string name="custom_background_enable">Özel arka planı etkinleştir</string>

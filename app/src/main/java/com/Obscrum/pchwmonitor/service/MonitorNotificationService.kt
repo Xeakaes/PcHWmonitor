@@ -1,5 +1,6 @@
 package com.Obscrum.pchwmonitor.service
 
+import androidx.annotation.RequiresApi
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -26,6 +27,7 @@ class MonitorNotificationService : Service() {
     companion object {
         const val CHANNEL_ID = "pchw_monitor_metrics"
         const val NOTIFICATION_ID = 1001
+        const val TIMEOUT_NOTIFICATION_ID = 1002
 
         private val _isRunning = MutableStateFlow(false)
         val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
@@ -87,6 +89,46 @@ class MonitorNotificationService : Service() {
         _instance = null
         scope.cancel()
         _isRunning.value = false
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    override fun onTimeout(startId: Int) {
+        handleFgsTimeout(startId)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        handleFgsTimeout(startId)
+    }
+
+    // finding 031 (option b): Android 17+ ends a foreground service after the
+    // 6-hour background limit by calling onTimeout. Tell the user monitoring
+    // paused (non-ongoing notification, separate id), then stop cleanly.
+    // onDestroy resets _isRunning/_instance so no stuck state remains.
+    private fun handleFgsTimeout(startId: Int) {
+        notificationManager?.notify(TIMEOUT_NOTIFICATION_ID, buildTimeoutNotification())
+        stopForeground(true)
+        stopSelf(startId)
+    }
+
+    private fun buildTimeoutNotification(): android.app.Notification {
+        val openAppIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            this, 0, openAppIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText(getString(R.string.fgs_timeout_paused))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(getString(R.string.fgs_timeout_paused)))
+            .setOngoing(false)
+            .setContentIntent(pendingIntent)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .build()
     }
 
     private fun createNotificationChannel() {

@@ -106,6 +106,7 @@
 <string name="notification_waiting_data">Wachten op gegevens…</string>
 <string name="notification_connecting">Verbinden…</string>
 <string name="notification_disconnected">Verbonden</string>
+<string name="fgs_timeout_paused">Background monitoring paused after 6 hours. Reopen the app to resume.</string>
     <string name="qr_scan">Invullen via QR</string>
     <string name="custom_background">Aangepaste achtergrond</string>
     <string name="custom_background_enable">Aangepaste achtergrond inschakelen</string>

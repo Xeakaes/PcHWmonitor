@@ -106,6 +106,7 @@
     <string name="notification_waiting_data">Ожидание данных…</string>
     <string name="notification_connecting">Подключение…</string>
     <string name="notification_disconnected">Отключено</string>
+    <string name="fgs_timeout_paused">Background monitoring paused after 6 hours. Reopen the app to resume.</string>
     <string name="qr_scan">Заполнить по QR</string>
     <string name="custom_background">Пользовательский фон</string>
     <string name="custom_background_enable">Включить пользовательский фон</string>
