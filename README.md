@@ -178,7 +178,7 @@ python3 -m venv .venv
 
 On your phone, tap **Fill via QR** and scan the tray QR, or enter IP (e.g. `192.168.1.50`), port `8765` and the token, then **Connect**.
 
-**Tray / QR.** The frozen Linux build runs **headless by default**. The tray menu (**Show QR**, **Copy connection info**, **Info**) appears only when pystray + PyGObject (`gi`) + tkinter are installed *and* a desktop session is running (e.g. `python3-gi gir1.2-appindicator3 python3-tk` on Debian/Ubuntu). The packaged binary does not bundle `gi`/tkinter, so without them the server falls back to headless and the token shows in the console. Source runs stay headless by design.
+**Tray / QR.** The frozen Linux build opens the tray on desktop sessions and keeps the Windows-style menu (**Show QR**, **Copy connection info**, **Info**, tunnel controls). It falls back to headless automatically over SSH or when no display is available. Headless startup prints an ASCII QR for immediate phone pairing plus the access token. Debian/Ubuntu users can install `pchwmonitor_1.7_amd64.deb`; it provides a normal double-clickable GUI app and keeps the tray-first launch behavior.
 
 With the tray available, its menu shows the QR code. Without it, confirm the server with:
 
@@ -499,7 +499,7 @@ python3 -m venv .venv
 
 Telefonda **QR ile doldur**'a dokunup tepsideki QR kodunu okutun, ya da IP (örn. `192.168.1.50`), port `8765` ve token'ı girip **Bağlan**'a basın.
 
-**Tepsi / QR.** Dondurulmuş Linux derlemesi varsayılan olarak **headless (arayüzsüz)** çalışır. Tepsi menüsü (**Show QR**, **Copy connection info**, **Info**) yalnızca pystray + PyGObject (`gi`) + tkinter kurulu *ve* bir masaüstü oturumu çalışıyorsa görünür (Debian/Ubuntu'da örn. `python3-gi gir1.2-appindicator3 python3-tk`). Paketli ikili dosya `gi`/tkinter'i paketlemez, bu yüzden yoksa sunucu headless moduna düşer ve token konsola yazdırılır. Kaynakla çalışma (`python main.py`) tasarım gereği headless kalır.
+**Tepsi / QR.** Dondurulmuş Linux derlemesi masaüstü oturumunda tepsi simgesini açar ve Windows'taki menüyle aynı işlevleri verir (**Show QR**, **Copy connection info**, **Info**, tunnel kontrolleri). SSH veya görüntü sistemi bulunmuyorsa otomatik olarak headless moda düşer. Headless açılışta telefon eşlemesi için ASCII QR ve erişim anahtarı konsola yazdırılır. Debian/Ubuntu kullanıcıları `pchwmonitor_1.7_amd64.deb` paketini kurabilir; bu paket normal çift tıklanabilir GUI uygulaması ve tepsi öncelikli açılış sağlar.
 
 Tepsi mevcut olduğunda menüsü QR kodu gösterir. Değilse sunucuyu şu şekilde doğrulayın:
 

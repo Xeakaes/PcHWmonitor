@@ -122,7 +122,7 @@ reviews and publishes — design §4).
 | Workflow | Builds | Attaches on `v*` tags | Signs? |
 |----------|--------|----------------------|--------|
 | `exe.yml` | `dist\PcHwMonitor.exe` (Windows, `build_exe.bat`, pinned LHM/PresentMon/cloudflared with SHA-256, `--simulate` smoke test vs `/health`) | `PcHwMonitor.exe` via `softprops/action-gh-release` v3.0.2 | No |
-| `linux.yml` | `dist/PcHwMonitor` (Linux, `build_linux.sh`, pinned cloudflared with SHA-256, `--simulate` smoke test vs `/health`) | `PcHwMonitor` via `softprops/action-gh-release` v3.0.2 | No |
+| `linux.yml` | `dist/PcHwMonitor` plus `pchwmonitor_1.7_amd64.deb` (Linux, `build_linux.sh`/`build_deb.sh`, pinned cloudflared with SHA-256, `--simulate` smoke test vs `/health`, Xvfb tray probe) | `PcHwMonitor` and `pchwmonitor_1.7_amd64.deb` via `softprops/action-gh-release` v3.0.2 | No |
 
 Check both workflow runs before publishing. Attach the signed APK from step 2
 to the release by hand (release page or API upload).
@@ -154,8 +154,8 @@ filing, per design §4. Nothing from this repo is filed automatically.
 - [ ] Finding 031 (FGS 6-hour `onTimeout`): ships the timeout handler so Android
       17+ does not crash the app; background monitoring pauses at 6 h and a
       notification tells the user. FGS type change deferred to Play policy review.
-- [ ] `v*` tag pushed; CI-attached EXE + Linux binary checked on the release
-      page; dual-signed APK attached by hand; release notes curated (caveat
+- [ ] `v*` tag pushed; CI-attached EXE + Linux binary + `pchwmonitor_1.7_amd64.deb`
+      checked on the release page; dual-signed APK attached by hand; release notes curated (Linux GUI/QR/deb and caveat
       above included).
 
 ## 7. Removed / replaced
