@@ -13,6 +13,20 @@ from tunnel import TunnelManager, TunnelState
 logger = logging.getLogger("pchw.tray")
 
 
+def connection_payload(port: int, token: str, tunnel_url: str | None = None) -> str:
+    """Build the QR payload shared by the tray and terminal startup banner."""
+    if tunnel_url:
+        from urllib.parse import urlparse
+
+        host = urlparse(tunnel_url).hostname
+        if host:
+            return f"pchw://connect?hostname={host}&token={token}"
+
+    from discovery import best_lan_ip
+
+    return f"pchw://connect?ip={best_lan_ip()}&port={port}&token={token}"
+
+
 def _tray_backends_available() -> bool:
     """True if pystray (+ its Linux AppIndicator/Gtk backend via gi) and
     tkinter can be imported. Never raises."""
@@ -91,15 +105,7 @@ def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel:
     exiting = threading.Event()
 
     def _connection_payload() -> str:
-        from discovery import best_lan_ip
-        tunnel_url = tunnel.url
-        if tunnel_url:
-            # Extract hostname from https://xxx.trycloudflare.com
-            from urllib.parse import urlparse
-            host = urlparse(tunnel_url).hostname
-            if host:
-                return f"pchw://connect?hostname={host}&token={active_token}"
-        return f"pchw://connect?ip={best_lan_ip()}&port={port}&token={active_token}"
+        return connection_payload(port, active_token, tunnel.url)
 
     def _copy_payload(icon, item):
         payload = _connection_payload()

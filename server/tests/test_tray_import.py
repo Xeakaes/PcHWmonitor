@@ -25,3 +25,17 @@ def test_try_run_tray_returns_bool_without_raising():
 def test_try_run_tray_false_when_backend_forced_unavailable(monkeypatch):
     monkeypatch.setattr(tray, "_tray_backends_available", lambda: False)
     assert tray.try_run_tray() is False
+
+
+def test_connection_payload_prefers_tunnel(monkeypatch):
+    monkeypatch.setattr("discovery.best_lan_ip", lambda: "192.168.1.50")
+    assert tray.connection_payload(8765, "secret", "https://example.trycloudflare.com/path") == (
+        "pchw://connect?hostname=example.trycloudflare.com&token=secret"
+    )
+
+
+def test_connection_payload_falls_back_to_lan(monkeypatch):
+    monkeypatch.setattr("discovery.best_lan_ip", lambda: "192.168.1.50")
+    assert tray.connection_payload(8765, "secret", "https:///missing-host") == (
+        "pchw://connect?ip=192.168.1.50&port=8765&token=secret"
+    )
