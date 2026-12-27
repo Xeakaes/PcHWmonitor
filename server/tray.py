@@ -72,6 +72,16 @@ def _tray_image():
     return img
 
 
+def _cloudflared_placement(extra: str = "") -> str:
+    """Where to drop cloudflared next to the frozen binary, per platform.
+
+    Windows ships `PcHwMonitor.exe`; on Linux the binary is `PcHwMonitor`
+    with no extension. `extra` is appended after the name before the period.
+    """
+    name = "PcHwMonitor.exe" if sys.platform == "win32" else "PcHwMonitor"
+    return f"Place it next to {name}{extra}."
+
+
 def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel: TunnelManager, tls: bool = False) -> None:
     import pystray
 
@@ -153,7 +163,7 @@ def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel:
             icon.notify("Tunnel already running.", "PC HW Monitor")
             return
         if not tunnel.has_cloudflared():
-            icon.notify("cloudflared not found (looked next to the executable and in server/vendor).\nPlace it next to PcHwMonitor.exe.", "PC HW Monitor")
+            icon.notify("cloudflared not found (looked next to the executable and in server/vendor).\n" + _cloudflared_placement(), "PC HW Monitor")
             return
         tunnel.start_quick(port, tls=tls)
 
@@ -162,7 +172,7 @@ def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel:
             icon.notify("Tunnel already running.", "PC HW Monitor")
             return
         if not tunnel.has_cloudflared():
-            icon.notify("cloudflared not found (looked next to the executable and in server/vendor).\nPlace it next to PcHwMonitor.exe or in vendor/.", "PC HW Monitor")
+            icon.notify("cloudflared not found (looked next to the executable and in server/vendor).\n" + _cloudflared_placement(" or in vendor/"), "PC HW Monitor")
             return
         # Check if authenticated
         if not _is_cloudflared_authenticated():

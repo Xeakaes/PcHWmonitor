@@ -66,7 +66,9 @@ Gradle-signed APK replaces it with the dual-signed APK. `apksigner` is at
 ### Lineage verification (before uploading anything)
 
 ```bash
-# fresh dual-signed APK: expect two signers (old + new) plus the lineage entry
+# fresh dual-signed APK: expect two signers (old + new). `--print-certs` prints
+# signers only — it does not print the lineage entry (the lineage is what made
+# the dual-sign possible, verified by the build step).
 apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
 
 # previous release signed with the old key only: download
